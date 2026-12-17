@@ -27,8 +27,8 @@ int recoverMaps(const MpqArchive& mpq, const std::string& mapsDir, const LogFn& 
     // StormLib guesses an extension from the content: maps look like MPQ
     // archives (".mpq"); unknown content is ".xxx". Sounds (.wav), videos
     // (.smk) and the rest can't be maps, so they aren't unpacked.
-    const std::string ext = toLower(name.substr(name.size() - 4));
-    if (ext != ".mpq" && ext != ".xxx") continue;
+    const std::string guessed = toLower(name.substr(name.size() - 4));
+    if (guessed != ".mpq" && guessed != ".xxx") continue;
     const int64_t size = mpq.size(name);
     // Maps are a few kilobytes to a few megabytes; music and videos are bigger.
     if (size < 512 || size > 8 * 1024 * 1024 || checked >= 2000) continue;
