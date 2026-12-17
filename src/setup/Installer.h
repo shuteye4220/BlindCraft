@@ -25,6 +25,12 @@ class Installer {
   // Runs the whole assistant. Returns the StarCraft folder on success, ""
   // if the player cancelled or it failed.
   std::string run();
+  // Checks, just before StarCraft starts, what BWAPI needs to load: its
+  // DLL in <scDir>\bwapi-data (copied from BlindCraft's own bwapi-data if
+  // missing) and Microsoft's 32-bit Visual C++ runtime, which it offers to
+  // download from Microsoft and install. Logs to BlindCraft.log. Returns
+  // false if something is still missing; what is missing has been spoken.
+  bool prepareLaunch(const std::string& scDir);
 
  private:
   enum class Disc { None, StarCraft, BroodWar };
@@ -59,6 +65,7 @@ class Installer {
   bool runPatcher(const std::string& patchPath, const std::string& dir);
   void speakDialogs(const std::vector<DWORD>& pids);
   bool installBwapi(const std::string& dir);
+  bool installVcRuntime();
   void log(const std::string& line);
 
   Context& ctx_;

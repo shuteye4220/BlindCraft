@@ -66,6 +66,14 @@ void writeStartupLog(Context& ctx, const std::string& base) {
   std::fclose(f);
 }
 
+void appendToLog(const std::string& base, const std::string& line) {
+  FILE* f = nullptr;
+  if (_wfopen_s(&f, widen(joinPath(base, "BlindCraft.log")).c_str(), L"ab") != 0 || !f) return;
+  const std::string text = line + "\n";
+  std::fwrite(text.data(), 1, text.size(), f);
+  std::fclose(f);
+}
+
 void waitForAnyKey(KeyWindow& in) {
   KeyEvent k;
   for (int i = 0; i < 600 && !in.poll(k, 100); ++i) {
@@ -185,9 +193,16 @@ int run(int argc, char** argv) {
   HANDLE ownProcess = nullptr;
 
   auto launch = [&]() -> bool {
+    {
+      Installer check(ctx, console);
+      if (!check.prepareLaunch(scDir)) return false;
+    }
     ctx.say("LAUNCHING");
     LaunchResult r = launchWithBwapi(scDir);
+    appendToLog(exeDir(), "Launch " + joinPath(scDir, "StarCraft.exe") + ": " +
+                              (r.ok ? std::string("ok") : r.errorKey + " " + r.errorDetail));
     if (!r.ok) {
+      ctx.audio.error();
       ctx.say(r.errorKey, {r.errorDetail});
       return false;
     }

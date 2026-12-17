@@ -119,7 +119,8 @@ LaunchResult launchWithBwapi(const std::string& scDir) {
 
   auto fail = [&](const char* key) {
     r.errorKey = key;
-    r.errorDetail = winErrorText(GetLastError());
+    const std::string why = winErrorText(GetLastError());
+    r.errorDetail = r.errorDetail.empty() ? why : r.errorDetail + ": " + why;
     TerminateProcess(pi.hProcess, 1);  // our own suspended child, never another process
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
@@ -151,9 +152,16 @@ LaunchResult launchWithBwapi(const std::string& scDir) {
   GetExitCodeThread(thread, &module);
   CloseHandle(thread);
   VirtualFreeEx(pi.hProcess, remote, 0, MEM_RELEASE);
-  if (wait != WAIT_OBJECT_0 || module == 0) {
-    SetLastError(wait == WAIT_OBJECT_0 ? ERROR_MOD_NOT_FOUND : ERROR_TIMEOUT);
+  if (wait != WAIT_OBJECT_0) {
+    SetLastError(ERROR_TIMEOUT);
     return fail("ERR_INJECT_FAILED");
+  }
+  if (module == 0) {
+    // LoadLibraryW failed inside StarCraft: almost always a DLL that
+    // BWAPI.dll itself needs. The child's error code can't be read here.
+    SetLastError(ERROR_MOD_NOT_FOUND);
+    r.errorDetail = dllPath;
+    return fail("ERR_BWAPI_LOAD_FAILED");
   }
 
   ResumeThread(pi.hThread);

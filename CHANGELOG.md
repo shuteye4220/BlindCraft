@@ -2,6 +2,20 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.6
+
+- **BWAPI.dll is put in place automatically.** If the StarCraft folder's
+  `bwapi-data` has no `BWAPI.dll`, BlindCraft copies its own before starting
+  the game.
+- **Visual C++ runtime check.** BWAPI needs Microsoft's 32-bit Visual C++
+  runtime, which fresh Windows installs (LTSC especially) often lack. When it's
+  missing, BlindCraft offers to download it from Microsoft, refuses any file
+  Microsoft didn't sign, and installs it quietly; Windows asks for permission
+  once. You can also install it yourself and choose "check again".
+- **Clearer launch errors.** When StarCraft can't load BWAPI, BlindCraft now
+  says so, instead of a generic "module not found". Every launch attempt and
+  its outcome is written to `BlindCraft.log`.
+
 ## v0.1.0-alpha.5
 
 - **Game settings are saved reliably.** BlindCraft now edits `bwapi.ini`

@@ -15,6 +15,7 @@
 #include "../platform/Trust.h"
 #include "../platform/Win.h"
 #include "../platform/Wine.h"
+#include <shellapi.h>
 #include "GameSetup.h"
 #include "MapRecovery.h"
 
@@ -784,6 +785,143 @@ bool Installer::installBwapi(const std::string& dir) {
     }
   }
   return ok && fileExists(joinPath(to, "BWAPI.dll"));
+}
+
+#ifndef LOAD_LIBRARY_SEARCH_SYSTEM32
+#define LOAD_LIBRARY_SEARCH_SYSTEM32 0x00000800
+#endif
+
+namespace {
+// What BWAPI.dll 4.4.0 imports beyond Windows itself (storm.dll comes with
+// StarCraft). Windows 10 and 11 have the api-ms-win-crt parts built in.
+const char* const kRuntimeDlls[] = {"msvcp140.dll", "vcruntime140.dll"};
+
+// Microsoft's permanent link to the latest Visual C++ 2015-2022 x86 runtime.
+const wchar_t kVcRedistUrl[] = L"https://aka.ms/vs/17/release/vc_redist.x86.exe";
+constexpr int64_t kMaxVcRedistBytes = 64ll * 1024 * 1024;
+
+// StarCraft finds a DLL in its own folder or in Windows' (32-bit) system
+// folder. BlindCraft is 32-bit too, so its system folder is the same one.
+bool runtimeDllPresent(const std::string& scDir, const char* name) {
+  if (fileExists(joinPath(scDir, name))) return true;
+  HMODULE m = LoadLibraryExW(widen(name).c_str(), nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+  if (!m) return false;
+  FreeLibrary(m);
+  return true;
+}
+
+std::vector<std::string> missingRuntimeDlls(const std::string& scDir) {
+  std::vector<std::string> missing;
+  for (const char* name : kRuntimeDlls)
+    if (!runtimeDllPresent(scDir, name)) missing.push_back(name);
+  return missing;
+}
+
+std::string joinNames(const std::vector<std::string>& names) {
+  std::string out;
+  for (const auto& n : names) out += (out.empty() ? "" : ", ") + n;
+  return out;
+}
+}  // namespace
+
+bool Installer::prepareLaunch(const std::string& scDir) {
+  logPath_ = joinPath(exeDir(), "BlindCraft.log");
+  const std::string dll = joinPath(joinPath(scDir, "bwapi-data"), "BWAPI.dll");
+  if (!fileExists(dll)) {
+    const std::string bundled = joinPath(joinPath(exeDir(), "bwapi-data"), "BWAPI.dll");
+    const bool copied = installBwapi(scDir);
+    log("BWAPI.dll missing from " + dll + "; copy from " + bundled + (copied ? ": done" : ": failed"));
+    if (!copied) {
+      ctx_.audio.error();
+      ctx_.say("ERR_NO_BWAPI_COPY", {dll, bundled});
+      return false;
+    }
+    ctx_.say("LAUNCH_BWAPI_COPIED");
+  }
+
+  std::vector<std::string> missing = missingRuntimeDlls(scDir);
+  if (missing.empty()) return true;
+  log("Missing Visual C++ runtime files: " + joinNames(missing));
+  for (;;) {
+    const int c = ask(ctx_.t("VC_QUESTION", {joinNames(missing)}),
+                      {ctx_.t("VC_INSTALL"), ctx_.t("VC_LOOK_AGAIN"), ctx_.t("VC_STOP")});
+    if (c == 0) installVcRuntime();
+    else if (c != 1) return false;
+    missing = missingRuntimeDlls(scDir);
+    log("After check: " + (missing.empty() ? std::string("runtime present") : "still missing " + joinNames(missing)));
+    if (missing.empty()) {
+      ctx_.say("VC_READY");
+      return true;
+    }
+    ctx_.audio.error();
+    ctx_.say("VC_STILL_MISSING", {joinNames(missing)});
+  }
+}
+
+bool Installer::installVcRuntime() {
+  wchar_t tmp[MAX_PATH + 1] = {};
+  const DWORD n = GetTempPathW(MAX_PATH, tmp);
+  const std::string dir = joinPath(n ? narrow(std::wstring(tmp, n)) : exeDir(), "BlindCraft");
+  std::error_code ec;
+  fs::create_directories(pathFromUtf8(dir), ec);
+  const std::string path = joinPath(dir, "vc_redist.x86.exe");
+
+  ctx_.say("VC_DOWNLOADING");
+  uint64_t lastSpoken = GetTickCount64();
+  const DownloadResult r = downloadFile(kVcRedistUrl, path, kMaxVcRedistBytes, [&](int64_t got, int64_t total) {
+    if (total > 0 && GetTickCount64() - lastSpoken > 5000) {
+      lastSpoken = GetTickCount64();
+      ctx_.say("INSTALL_PERCENT", {arg(static_cast<int>(got * 100 / total))}, false);
+    }
+  });
+  log("Download " + narrow(kVcRedistUrl) + ": " + (r.ok ? "ok" : r.error));
+  if (!r.ok) {
+    ctx_.audio.error();
+    ctx_.say("VC_DOWNLOAD_FAILED", {logPath_});
+    return false;
+  }
+  // Microsoft signs every copy; refuse anything else outright.
+  const SignatureInfo sig = checkSignature(path);
+  log("vc_redist signature status " + std::to_string(static_cast<int>(sig.status)) + " signer '" + sig.signer + "'");
+  if (sig.status != SignatureInfo::Status::Valid || toLower(sig.signer).find("microsoft") == std::string::npos) {
+    DeleteFileW(widen(path).c_str());
+    ctx_.audio.error();
+    ctx_.say("VC_SIG_REFUSED");
+    return false;
+  }
+
+  ctx_.say("VC_RUNNING");
+  const std::wstring wPath = widen(path);
+  SHELLEXECUTEINFOW sei{};
+  sei.cbSize = sizeof(sei);
+  sei.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+  sei.lpVerb = L"open";  // its manifest asks Windows for administrator rights
+  sei.lpFile = wPath.c_str();
+  sei.lpParameters = L"/install /quiet /norestart";
+  sei.nShow = SW_HIDE;
+  if (!ShellExecuteExW(&sei) || !sei.hProcess) {
+    const DWORD err = GetLastError();
+    log("Starting vc_redist failed: " + winErrorText(err));
+    DeleteFileW(wPath.c_str());
+    ctx_.audio.error();
+    ctx_.say(err == ERROR_CANCELLED ? "VC_DECLINED" : "VC_FAILED", {winErrorText(err)});
+    return false;
+  }
+  while (WaitForSingleObject(sei.hProcess, 100) == WAIT_TIMEOUT) in_.pump();
+  DWORD code = 1;
+  GetExitCodeProcess(sei.hProcess, &code);
+  CloseHandle(sei.hProcess);
+  DeleteFileW(wPath.c_str());
+  log("vc_redist exit code " + std::to_string(code));
+  // 0 done, 1638 a newer version is already there, 3010/1641 restart needed.
+  if (code == 0 || code == 1638) return true;
+  if (code == 3010 || code == 1641) {
+    ctx_.say("VC_RESTART");
+    return true;
+  }
+  ctx_.audio.error();
+  ctx_.say("VC_FAILED", {"exit code " + std::to_string(code)});
+  return false;
 }
 
 } // namespace bc

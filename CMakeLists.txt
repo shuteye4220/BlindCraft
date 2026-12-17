@@ -157,7 +157,7 @@ add_executable(BlindCraft
   src/speech/Speech.cpp)
 target_include_directories(BlindCraft PRIVATE src ${miniaudio_SOURCE_DIR})
 target_link_libraries(BlindCraft PRIVATE blindcraft_core bwapi_client storm
-  ole32 oleaut32 uuid version winhttp wintrust crypt32 comctl32)
+  ole32 oleaut32 uuid version winhttp wintrust crypt32 comctl32 shell32)
 target_compile_definitions(BlindCraft PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0601
   BLINDCRAFT_VERSION="${PROJECT_VERSION}")
 if(MSVC)

@@ -86,7 +86,19 @@ StarCraft\bwapi-data\BWAPI.dll
 ```
 
 The `BWAPI.dll` that came with the old Starcraft Access beta is the same
-official 4.4.0 file and also works.
+official 4.4.0 file and also works. Each time it starts StarCraft, BlindCraft
+copies `BWAPI.dll` from its own `bwapi-data` folder if the StarCraft folder
+doesn't have one.
+
+### The Visual C++ runtime
+
+`BWAPI.dll` needs Microsoft's Visual C++ 2015-2022 runtime, **32-bit (x86)**,
+even on 64-bit Windows. A fresh Windows install, LTSC editions especially,
+often doesn't have it. BlindCraft checks for it before starting StarCraft. If
+it's missing, BlindCraft offers to download `vc_redist.x86.exe` from Microsoft,
+check that Microsoft signed it, and install it quietly. Windows asks for
+permission once. You can also install it yourself from
+<https://aka.ms/vs/17/release/vc_redist.x86.exe>.
 
 ## 3. BlindCraft
 
@@ -147,6 +159,7 @@ wine BlindCraft.exe
 | Problem | Fix |
 |---|---|
 | "StarCraft 1.16.1 was not found" | Put BlindCraft in the StarCraft folder, or set `starcraft_path` in `blindcraft.ini`. |
+| "StarCraft could not load BWAPI.dll" | Install the 32-bit Visual C++ runtime (see above). |
 | "Could not load BWAPI" | Check `bwapi-data\BWAPI.dll`. Some antivirus programs block DLL injection; allow `BlindCraft.exe`. |
 | Version warning | Re-apply the 1.16.1 patch while offline. |
 | Keys do nothing in a match | Make sure the StarCraft window has focus. F11 may be on: press it again. |
