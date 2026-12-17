@@ -4,6 +4,11 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Publish a release with this tag, e.g. v0.1.0-alpha.1 (leave empty to just build)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -70,21 +75,35 @@ jobs:
           name: BlindCraft-windows-x86
           path: package
 
-      # ---- releases: push a tag such as v0.1.0-alpha.1
+      # ---- releases: push a tag such as v0.1.0-alpha.1, or run the workflow
+      # by hand with release_tag set (GitHub then creates the tag itself).
+      - name: Work out the release tag
+        id: rel
+        shell: pwsh
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          $tag = ""
+          if ($env:REF -like "refs/tags/v*") { $tag = $env:REF_NAME } elseif ($env:INPUT_TAG) { $tag = $env:INPUT_TAG }
+          if ($tag -and $tag -notmatch '^v\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$') { throw "Not a release tag: $tag" }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
       - name: Check the release package is complete
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.rel.outputs.tag != ''
         shell: pwsh
         run: |
           foreach ($f in "BlindCraft.exe", "lang/en.lang", "bwapi-data/bwapi.ini", "bwapi-data/BWAPI.dll", "nvdaControllerClient.dll") {
             if (-not (Test-Path "package/BlindCraft/$f")) { throw "Release package is missing $f" }
           }
       - name: Publish the release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.rel.outputs.tag != ''
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.rel.outputs.tag }}
         run: |
-          $tag = "${{ github.ref_name }}"
+          $tag = $env:TAG
           $zip = "BlindCraft-$tag-windows-x86.zip"
           Compress-Archive -Path package/BlindCraft -DestinationPath $zip
           # Notes: the CHANGELOG.md section headed "## $tag".
@@ -94,4 +113,10 @@ jobs:
           Set-Content -Path notes.md -Value $m.Groups[1].Value.Trim() -Encoding utf8
           $pre = @()
           if ($tag -match '-') { $pre = @('--prerelease') }  # v1.2.3-alpha.1 etc.
-          gh release create $tag $zip --title "BlindCraft $tag" --notes-file notes.md @pre
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $zip --clobber
+            gh release edit $tag --notes-file notes.md
+          } else {
+            gh release create $tag $zip --target $env:GITHUB_SHA --title "BlindCraft $tag" --notes-file notes.md @pre
+          }
