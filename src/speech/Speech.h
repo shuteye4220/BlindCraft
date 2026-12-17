@@ -3,12 +3,14 @@
 //
 // Backends, tried in this order when speech = auto:
 //   nvda     NVDA, through nvdaControllerClient.dll (speech + braille)
+//   jaws     JAWS, through its FreedomSci.JawsApi COM interface
 //   tolk     Tolk.dll if present (JAWS, NVDA, Window-Eyes, SuperNova, ...)
 //   zdsr     ZDSR screen reader (ZDSRAPI.dll)
 //   boy      Boy screen reader (BoyCtrl.dll)
 //   speechd  speech-dispatcher on the Linux host, when running under Wine
 //            (so Orca users hear the same voice they already use)
-//   sapi     Windows SAPI 5 voices
+//   sapi     Windows SAPI 5 voices, only when none of the above is running.
+//            In auto mode a screen reader started later replaces SAPI.
 // Messages are also printed to the console window when no screen reader is
 // in use (setting console_echo = auto | on | off).
 #pragma once
@@ -33,6 +35,8 @@ class SpeechBackend {
   virtual void speak(const std::string& utf8, bool interrupt) = 0;
   virtual void stop() = 0;
   virtual void braille(const std::string&) {}
+  // One line for BlindCraft.log: why this backend is or isn't usable.
+  virtual std::string status() { return present() ? "available" : "not available"; }
   virtual void shutdown() {}
 };
 
@@ -53,6 +57,8 @@ class Speech {
 
   // Switches to the next backend that initialises; returns its label.
   std::string cycle();
+  // Per-backend detection results, for BlindCraft.log.
+  std::string diagnostics();
   std::string currentId() const;
   std::string currentLabel() const;
 
@@ -63,6 +69,9 @@ class Speech {
 
  private:
   void sayRaw(const std::string& text, bool interrupt);
+  bool recheck();
+  bool auto_ = true;
+  unsigned long lastRecheck_ = 0;
   std::vector<std::unique_ptr<SpeechBackend>> backends_;
   SpeechBackend* current_ = nullptr;
   std::deque<std::string> history_;

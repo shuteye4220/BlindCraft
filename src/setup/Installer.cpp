@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: MIT
 #include "Installer.h"
 
-#include <urlmon.h>
-
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <set>
 #include <system_error>
 
+#include "../platform/Download.h"
 #include "../platform/Launcher.h"
 #include "../platform/Mpq.h"
 #include "../platform/Trust.h"
@@ -22,10 +21,21 @@ namespace fs = std::filesystem;
 namespace {
 
 // Blizzard's own 1.16.1 patch, as archived from ftp.blizzard.com by the
-// Internet Archive (Blizzard took the FTP site down). The signature is
-// checked before it runs.
-const wchar_t* kPatchUrl =
-    L"https://web.archive.org/web/20140908015808/http://ftp.blizzard.com/pub/starcraft/patches/PC/SC-1161.exe";
+// Internet Archive (Blizzard took the FTP site down). "id_" asks for the
+// original bytes rather than an archive page; a short timestamp makes the
+// archive pick its nearest copy. Tried in order; the signature is checked
+// before anything runs.
+struct PatchSource {
+  const wchar_t* url;
+  const char* file;
+};
+const PatchSource kPatchSources[] = {
+    {L"https://web.archive.org/web/20140908015808id_/http://ftp.blizzard.com/pub/starcraft/patches/PC/SC-1161.exe",
+     "SC-1161.exe"},
+    {L"https://web.archive.org/web/2014id_/http://ftp.blizzard.com/pub/starcraft/patches/PC/SC-1161.exe", "SC-1161.exe"},
+    {L"https://web.archive.org/web/2014id_/http://ftp.blizzard.com/pub/broodwar/patches/PC/BW-1161.exe", "BW-1161.exe"},
+};
+constexpr int64_t kMaxPatchBytes = 64LL * 1024 * 1024;
 const char* kPatchNames[] = {"SC-1161.exe", "BW-1161.exe"};
 
 // Files StarCraft needs next to StarCraft.exe. Matched by file name
@@ -139,7 +149,7 @@ BOOL CALLBACK scanTopWindow(HWND w, LPARAM lp) {
 
 }  // namespace
 
-Installer::Installer(Context& ctx, ConsoleInput& in) : ctx_(ctx), in_(in), menus_(ctx) {}
+Installer::Installer(Context& ctx, KeyWindow& in) : ctx_(ctx), in_(in), menus_(ctx) {}
 
 void Installer::log(const std::string& line) {
   if (logPath_.empty()) return;
@@ -180,10 +190,26 @@ std::string Installer::run() {
   logPath_ = joinPath(dir, "BlindCraft-install.log");
   log("BlindCraft install into " + dir + (isWine() ? " (Wine " + wineVersion() + ")" : ""));
 
-  if (!installDisc(Disc::StarCraft, dir)) return {};
-  if (!installDisc(Disc::BroodWar, dir)) return {};
+  // Resume an install that stopped after the discs (e.g. at the patch).
+  bool discsDone = true;
+  for (const char* f : {"StarCraft.exe", "storm.dll", "StarDat.mpq", "BrooDat.mpq", "StarCraft.mpq", "BroodWar.mpq"})
+    if (!fileExists(joinPath(dir, f))) discsDone = false;
+  bool copyDiscs = true;
+  if (discsDone) {
+    const int c = ask(ctx_.t("INSTALL_RESUME"), {ctx_.t("INSTALL_RESUME_YES"), ctx_.t("INSTALL_RESUME_RECOPY")});
+    if (c < 0) return {};
+    copyDiscs = c == 1;
+  }
+  if (copyDiscs) {
+    if (!installDisc(Disc::StarCraft, dir)) return {};
+    if (!installDisc(Disc::BroodWar, dir)) return {};
+  }
   writeRegistry(dir);
-  if (!patch(dir)) return {};
+  if (starCraftVersion(dir).rfind("1.16.1", 0) == 0) {
+    ctx_.say("INSTALL_PATCHED");
+  } else if (!patch(dir)) {
+    return {};
+  }
   if (!installBwapi(dir)) ctx_.announce("INSTALL_BWAPI_LATER", {joinPath(dir, "bwapi-data")});
 
   ctx_.config.set("starcraft_path", dir);
@@ -276,6 +302,7 @@ bool Installer::installDisc(Disc kind, const std::string& dir) {
       ctx_.say("INSTALL_FOUND_DISC", {discName, d.root});
       log("Found " + discName + " at " + d.archive);
       if (!extractFrom(d, dir) || !copyArchive(d, dir)) return false;
+      copyDiscMaps(d, dir);
       return true;
     }
     std::vector<std::string> options = {ctx_.t("INSTALL_CHECK_AGAIN"), ctx_.t("INSTALL_TYPE_DISC_FOLDER")};
@@ -290,6 +317,7 @@ bool Installer::installDisc(Disc kind, const std::string& dir) {
       DiscInfo typed = identify(trim(folder));
       if (typed.kind == kind) {
         if (!extractFrom(typed, dir) || !copyArchive(typed, dir)) return false;
+        copyDiscMaps(typed, dir);
         return true;
       }
       ctx_.audio.error();
@@ -385,6 +413,40 @@ bool Installer::copyArchive(const DiscInfo& disc, const std::string& dir) {
   return true;
 }
 
+void Installer::copyDiscMaps(const DiscInfo& disc, const std::string& dir) {
+  // Multiplayer maps are loose files on the disc, not inside INSTALL.EXE.
+  // Copy every .scm/.scx found on it; a path that already goes through a
+  // "maps" folder keeps the part from there, others go to maps\<disc name>.
+  const fs::path root = pathFromUtf8(disc.root);
+  std::error_code ec;
+  log("Disc " + disc.root + " top level:");
+  for (fs::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec))
+    log(std::string("  ") + (it->is_directory(ec) ? "[folder] " : "") + pathToUtf8(it->path().filename()));
+  const std::string group = disc.kind == Disc::BroodWar ? "BroodWar" : "StarCraft";
+  int copied = 0;
+  fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec), end;
+  for (; !ec && it != end && copied < 2000; it.increment(ec)) {
+    if (it.depth() > 4) { it.disable_recursion_pending(); continue; }
+    if (!it->is_regular_file(ec)) continue;
+    const std::string ext = toLower(pathToUtf8(it->path().extension()));
+    if (ext != ".scm" && ext != ".scx") continue;
+    std::string rel = pathToUtf8(it->path().lexically_relative(root));
+    std::replace(rel.begin(), rel.end(), '/', '\\');
+    if (rel.find("..") != std::string::npos || rel.find(':') != std::string::npos) continue;
+    const std::string low = toLower(rel);
+    const size_t at = low.rfind("maps\\");
+    std::string target = at != std::string::npos ? rel.substr(at) : "maps\\" + group + "\\" + rel;
+    const std::string dst = joinPath(dir, target);
+    fs::create_directories(pathFromUtf8(dst).parent_path(), ec);
+    if (CopyFileW(it->path().wstring().c_str(), widen(dst).c_str(), FALSE)) {
+      SetFileAttributesW(widen(dst).c_str(), FILE_ATTRIBUTE_NORMAL);
+      ++copied;
+    }
+  }
+  log("Copied " + std::to_string(copied) + " map(s) from " + disc.root);
+  if (copied) ctx_.announce("INSTALL_MAPS", {arg(copied)});
+}
+
 void Installer::writeRegistry(const std::string& dir) {
   // What Blizzard's installer would have written; the patcher and map
   // editors use it to find the game.
@@ -414,30 +476,51 @@ std::string Installer::findPatch(const std::string& dir) const {
 }
 
 bool Installer::downloadPatch(const std::string& dir, std::string& path) {
-  const int c = ask(ctx_.t("INSTALL_DOWNLOAD_QUESTION"),
-                    {ctx_.t("INSTALL_DOWNLOAD_YES"), ctx_.t("INSTALL_DOWNLOAD_HAVE_IT"), ctx_.t("INSTALL_DOWNLOAD_NO")});
-  if (c == 1) {
-    path = findPatch(dir);
-    if (path.empty()) ctx_.say("INSTALL_PATCH_NOT_FOUND");
-    return !path.empty();
-  }
-  if (c != 0) return false;
-  path = joinPath(dir, "SC-1161.exe");
   ctx_.say("INSTALL_DOWNLOADING");
-  const HRESULT hr = URLDownloadToFileW(nullptr, kPatchUrl, widen(path).c_str(), 0, nullptr);
-  if (FAILED(hr) || !fileExists(path)) {
-    ctx_.audio.error();
-    ctx_.say("INSTALL_DOWNLOAD_FAILED");
-    log("Download failed, HRESULT " + std::to_string(static_cast<long>(hr)));
-    return false;
+  for (const PatchSource& src : kPatchSources) {
+    const std::string dest = joinPath(dir, src.file);
+    uint64_t lastSpoken = GetTickCount64();
+    const DownloadResult r = downloadFile(src.url, dest, kMaxPatchBytes, [&](int64_t got, int64_t total) {
+      if (total > 0 && GetTickCount64() - lastSpoken > 5000) {
+        lastSpoken = GetTickCount64();
+        ctx_.say("INSTALL_PERCENT", {arg(static_cast<int>(got * 100 / total))}, false);
+      }
+    });
+    log("Download " + narrow(src.url) + ": " + (r.ok ? "ok" : r.error));
+    if (!r.ok) continue;
+    // An archive page instead of the program would start with "<", not "MZ".
+    char magic[2] = {};
+    FILE* f = nullptr;
+    if (_wfopen_s(&f, widen(dest).c_str(), L"rb") == 0 && f) {
+      std::fread(magic, 1, 2, f);
+      std::fclose(f);
+    }
+    if (magic[0] != 'M' || magic[1] != 'Z') {
+      log("Downloaded file is not a Windows program; removed");
+      DeleteFileW(widen(dest).c_str());
+      continue;
+    }
+    path = dest;
+    return true;
   }
-  log("Downloaded patch to " + path);
-  return true;
+  ctx_.audio.error();
+  ctx_.say("INSTALL_DOWNLOAD_FAILED", {logPath_});
+  return false;
 }
 
 bool Installer::patch(const std::string& dir) {
-  std::string patchPath = findPatch(dir);
-  if (patchPath.empty() && !downloadPatch(dir, patchPath)) {
+  std::string patchPath;
+  for (;;) {
+    patchPath = findPatch(dir);
+    if (!patchPath.empty()) break;
+    const int c = ask(ctx_.t("INSTALL_DOWNLOAD_QUESTION"),
+                      {ctx_.t("INSTALL_DOWNLOAD_YES"), ctx_.t("INSTALL_DOWNLOAD_HAVE_IT"), ctx_.t("INSTALL_DOWNLOAD_NO")});
+    if (c == 0 && downloadPatch(dir, patchPath)) break;
+    if (c == 1) {
+      if (findPatch(dir).empty()) ctx_.say("INSTALL_PATCH_NOT_FOUND");
+      continue;
+    }
+    if (c == 0) continue;  // download failed: offer the choices again
     ctx_.say("INSTALL_PATCH_SKIPPED");
     return false;
   }

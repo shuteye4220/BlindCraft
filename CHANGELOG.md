@@ -2,6 +2,39 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.2
+
+Fixes from the first test of the install assistant.
+
+- **No more "blank" on every arrow key.** Setup and install menus now take
+  keys in a small BlindCraft window instead of the console, which NVDA read
+  aloud on each Up and Down. The console is minimised while a screen reader
+  is in use (set `show_console = 1` in blindcraft.ini to keep it). Folder
+  names are typed into a normal edit box.
+- **SAPI only as a last resort.** JAWS is now supported directly, without
+  Tolk. If a screen reader starts after BlindCraft, it takes over from SAPI
+  within a few seconds. `BlindCraft.log` (next to BlindCraft.exe) records
+  which speech output was chosen and why.
+- **Patch download fixed.** It now asks the Internet Archive for the
+  original file, follows redirects, tries a second archived copy and the
+  Brood War patch, checks the result is really a Windows program, and logs
+  any failure. If it still fails, you can retry or point the installer at a
+  patch you downloaded yourself; the install no longer ends.
+- **Install can resume.** Run `BlindCraft.exe --install` again and choose the
+  same folder: if the disc files are already there, it continues from the
+  patch without the discs.
+- **Maps from the discs.** Multiplayer maps are loose files on the CDs, not
+  inside INSTALL.EXE. They are now copied into `maps\StarCraft` and
+  `maps\BroodWar`. The install log lists the top level of each disc.
+- **Game setup no longer quits** when a step can't open (for example when no
+  maps are found). Every step keeps its menu underneath, so Escape goes back
+  one step.
+
+If you installed with alpha.1: run `BlindCraft.exe --install`, choose the
+same folder and pick "Continue from where the install stopped". Put the
+discs back in first if you want the maps copied ("Copy everything from the
+discs again").
+
 ## v0.1.0-alpha.1
 
 The first test build. Nobody has played a full match with it yet, so expect

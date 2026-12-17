@@ -25,7 +25,7 @@
 
 #include "game/Context.h"
 #include "game/Session.h"
-#include "platform/ConsoleInput.h"
+#include "platform/KeyWindow.h"
 #include "platform/Launcher.h"
 #include "platform/Wine.h"
 #include "setup/GameSetup.h"
@@ -54,7 +54,19 @@ Options parseArgs(int argc, char** argv) {
 
 uint64_t nowMs() { return GetTickCount64(); }
 
-void waitForAnyKey(ConsoleInput& in) {
+// BlindCraft.log next to the exe: what was detected at start-up, for bug
+// reports. Rewritten on every start.
+void writeStartupLog(Context& ctx, const std::string& base) {
+  FILE* f = nullptr;
+  if (_wfopen_s(&f, widen(joinPath(base, "BlindCraft.log")).c_str(), L"wb") != 0 || !f) return;
+  std::string text = std::string("BlindCraft ") + BLINDCRAFT_VERSION + "\n";
+  if (isWine()) text += "Wine " + wineVersion() + "\n";
+  text += ctx.speech.diagnostics();
+  std::fwrite(text.data(), 1, text.size(), f);
+  std::fclose(f);
+}
+
+void waitForAnyKey(KeyWindow& in) {
   KeyEvent k;
   for (int i = 0; i < 600 && !in.poll(k, 100); ++i) {
   }
@@ -62,7 +74,7 @@ void waitForAnyKey(ConsoleInput& in) {
 
 // Runs the setup menu in the console until the player starts or quits.
 // Returns false if they quit.
-bool runConsoleSetup(GameSetup& setup, ConsoleInput& in, GameChoice& choice) {
+bool runConsoleSetup(GameSetup& setup, KeyWindow& in, GameChoice& choice) {
   bool done = false, started = false;
   setup.onStart = [&](const GameChoice& c) {
     choice = c;
@@ -78,7 +90,7 @@ bool runConsoleSetup(GameSetup& setup, ConsoleInput& in, GameChoice& choice) {
   return started;
 }
 
-bool connect(Context& ctx, ConsoleInput& in, HANDLE ownProcess) {
+bool connect(Context& ctx, KeyWindow& in, HANDLE ownProcess) {
   ctx.say("WAITING_FOR_STARCRAFT");
   const uint64_t start = nowMs();
   uint64_t lastHint = start;
@@ -120,7 +132,18 @@ int run(int argc, char** argv) {
   ctx.say("PROGRAM_START", {ctx.speech.currentLabel()});
   if (isWine()) ctx.announce("RUNNING_UNDER_WINE", {wineVersion()});
 
-  ConsoleInput console;
+  // Menus outside a match take keys in BlindCraft's own window, not the
+  // console (where NVDA would also read the console line on each arrow).
+  KeyWindow console;
+  console.create(L"BlindCraft");
+  if (!isWine() && ctx.speech.currentId() != "sapi" && ctx.speech.currentId() != "none" &&
+      !ctx.config.getBool("show_console", false)) {
+    // A screen reader is speaking everything; the console is only a log.
+    if (HWND con = GetConsoleWindow()) ShowWindow(con, SW_MINIMIZE);
+    console.focus();
+  }
+  writeStartupLog(ctx, base);
+
   std::string scDir = findStarCraftDir(ctx.config.getString("starcraft_path", ""));
   if (opt.install || scDir.empty()) {
     if (!opt.install) {
@@ -251,6 +274,7 @@ int run(int argc, char** argv) {
     wasInGame = inGame;
     ctx.keys.setInGame(inGame && !setup.isOpen());
 
+    console.pump();
     KeyEvent k;
     while (ctx.keys.poll(k)) {
       if (setup.isOpen()) {

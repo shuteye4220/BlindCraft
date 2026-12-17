@@ -15,13 +15,13 @@
 
 #include "../game/Context.h"
 #include "../game/Menu.h"
-#include "../platform/ConsoleInput.h"
+#include "../platform/KeyWindow.h"
 
 namespace bc {
 
 class Installer {
  public:
-  Installer(Context& ctx, ConsoleInput& in);
+  Installer(Context& ctx, KeyWindow& in);
   // Runs the whole assistant. Returns the StarCraft folder on success, ""
   // if the player cancelled or it failed.
   std::string run();
@@ -44,6 +44,7 @@ class Installer {
   DiscInfo identify(const std::string& root) const;
   bool extractFrom(const DiscInfo& disc, const std::string& dir);
   bool copyArchive(const DiscInfo& disc, const std::string& dir);
+  void copyDiscMaps(const DiscInfo& disc, const std::string& dir);
   void writeRegistry(const std::string& dir);
   bool patch(const std::string& dir);
   std::string findPatch(const std::string& dir) const;
@@ -54,7 +55,7 @@ class Installer {
   void log(const std::string& line);
 
   Context& ctx_;
-  ConsoleInput& in_;
+  KeyWindow& in_;
   MenuStack menus_;
   std::string logPath_;
   std::vector<std::string> spokenDialogs_;

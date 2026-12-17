@@ -28,6 +28,14 @@ bool safeIniValue(const std::string& v) {
 }
 
 const char* kRaces[] = {"Terran", "Protoss", "Zerg", "Random"};
+
+// Every choice in setup leads on to the next question, so menus stay open
+// underneath: Escape goes back one step, and a step that can't open (no
+// maps found) leaves you where you were instead of closing everything.
+void stayOpen(Menu& m) {
+  for (auto& page : m.pages)
+    for (auto& item : page.items) item.keepOpen = true;
+}
 }  // namespace
 
 int playersFromFileName(const std::string& fileName) {
@@ -165,6 +173,7 @@ void GameSetup::open(bool inStarCraft) {
     finish(c);
   }});
   m.pages.push_back(std::move(page));
+  stayOpen(m);
   menus_.reset(std::move(m));
 }
 
@@ -207,6 +216,7 @@ void GameSetup::chooseMap(std::shared_ptr<GameChoice> c) {
         m.page = p;
         m.item = i;
       }
+  stayOpen(m);
   menus_.push(std::move(m));
 }
 
@@ -225,6 +235,7 @@ void GameSetup::chooseRace(std::shared_ptr<GameChoice> c) {
     if (race == c->race) m.item = page.items.size() - 1;
   }
   m.pages.push_back(std::move(page));
+  stayOpen(m);
   menus_.push(std::move(m));
 }
 
@@ -243,6 +254,7 @@ void GameSetup::chooseEnemies(std::shared_ptr<GameChoice> c) {
     if (n == c->enemies) m.item = page.items.size() - 1;
   }
   m.pages.push_back(std::move(page));
+  stayOpen(m);
   menus_.push(std::move(m));
 }
 
@@ -259,6 +271,7 @@ void GameSetup::chooseEnemyRace(std::shared_ptr<GameChoice> c) {
     if (race == c->enemyRace) m.item = page.items.size() - 1;
   }
   m.pages.push_back(std::move(page));
+  stayOpen(m);
   menus_.push(std::move(m));
 }
 
@@ -282,6 +295,7 @@ void GameSetup::chooseGameType(std::shared_ptr<GameChoice> c) {
     if (type == c->gameType) m.item = page.items.size() - 1;
   }
   m.pages.push_back(std::move(page));
+  stayOpen(m);
   menus_.push(std::move(m));
 }
 
@@ -300,6 +314,7 @@ void GameSetup::choosePlayers(std::shared_ptr<GameChoice> c) {
     if (n == c->minPlayers) m.item = page.items.size() - 1;
   }
   m.pages.push_back(std::move(page));
+  stayOpen(m);
   menus_.push(std::move(m));
 }
 
@@ -318,10 +333,12 @@ void GameSetup::confirm(std::shared_ptr<GameChoice> c, bool onToggle) {
   m.pages.push_back(std::move(page));
   if (onToggle) {
     m.item = 1;
+    stayOpen(m);
     menus_.pushQuiet(std::move(m));
     menus_.speak(false);
     return;
   }
+  stayOpen(m);
   menus_.push(std::move(m));
 }
 

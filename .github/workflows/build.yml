@@ -60,6 +60,8 @@ jobs:
           if (-not $dll) { throw "BWAPI.dll not found in the release assets" }
           Write-Host "Using $($dll.FullName)"
           Copy-Item $dll.FullName package/BlindCraft/bwapi-data/BWAPI.dll
+          # Report (for now only report) any maps the BWAPI release carries.
+          Get-ChildItem bwapi-unpacked -Recurse -Include *.scm, *.scx | ForEach-Object { Write-Host "BWAPI map: $($_.FullName)" }
       - name: Add NVDA controller client (optional)
         continue-on-error: true
         shell: pwsh
