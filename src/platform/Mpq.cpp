@@ -117,8 +117,8 @@ bool MpqArchive::extract(const std::string& name, const std::string& destPath,
   fs::create_directories(dest.parent_path(), ec);
   fs::path part = dest;
   part += ".part";
-  FILE* out = _wfopen(part.wstring().c_str(), L"wb");
-  if (!out) {
+  FILE* out = nullptr;
+  if (_wfopen_s(&out, part.wstring().c_str(), L"wb") != 0 || !out) {
     SFileCloseFile(f);
     return false;
   }
