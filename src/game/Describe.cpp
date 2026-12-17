@@ -138,12 +138,12 @@ std::string Describer::unitDetails(Unit u, bool withPlace) const {
   }
   if ((u->isCloaked() || u->isBurrowed()) && p != Broodwar->self()) parts.push_back(ctx_.t("HIDDEN"));
   if (withPlace) parts.push_back(where(u->getTilePosition()));
-  std::string out;
+  std::string result;
   for (const auto& part : parts) {
-    if (!out.empty()) out += ", ";
-    out += part;
+    if (!result.empty()) result += ", ";
+    result += part;
   }
-  return out;
+  return result;
 }
 
 TilePosition Describer::home() const {
@@ -156,19 +156,19 @@ std::string Describer::coordinates(TilePosition p) const {
 }
 
 std::string Describer::where(TilePosition p) const {
-  std::string out;
+  std::string result;
   const TilePosition base = home();
   if (base.isValid() && p.isValid()) {
     // Measure from the centre of the 4x3 main building.
     Bearing b = bearing(base.x + 2, base.y + 1, p.x, p.y, 6);
-    if (b.dir == Compass::Here) out = ctx_.t("AT_YOUR_BASE");
-    else out = ctx_.t("FROM_BASE", {arg(b.distance), ctx_.t(compassKey(b.dir))});
+    if (b.dir == Compass::Here) result = ctx_.t("AT_YOUR_BASE");
+    else result = ctx_.t("FROM_BASE", {arg(b.distance), ctx_.t(compassKey(b.dir))});
   }
-  if (ctx_.config.getBool("speak_coordinates", false) || out.empty()) {
-    if (!out.empty()) out += ", ";
-    out += coordinates(p);
+  if (ctx_.config.getBool("speak_coordinates", false) || result.empty()) {
+    if (!result.empty()) result += ", ";
+    result += coordinates(p);
   }
-  return out;
+  return result;
 }
 
 Terrain Describer::terrain(TilePosition p) const {
@@ -204,13 +204,13 @@ ObjectKind Describer::kindOf(Unit u) const {
 }
 
 std::vector<Unit> Describer::unitsOnTile(TilePosition p) const {
-  std::vector<Unit> out;
+  std::vector<Unit> result;
   for (Unit u : Broodwar->getUnitsOnTile(p)) {
     const UnitType t = u->getType();
     if (t == UnitTypes::Zerg_Larva || t == UnitTypes::Protoss_Interceptor ||
         t == UnitTypes::Protoss_Scarab || t.isSpell())
       continue;
-    out.push_back(u);
+    result.push_back(u);
   }
   auto rank = [&](Unit u) {
     switch (kindOf(u)) {
@@ -221,8 +221,8 @@ std::vector<Unit> Describer::unitsOnTile(TilePosition p) const {
       default: return 4;
     }
   };
-  std::stable_sort(out.begin(), out.end(), [&](Unit a, Unit b) { return rank(a) < rank(b); });
-  return out;
+  std::stable_sort(result.begin(), result.end(), [&](Unit a, Unit b) { return rank(a) < rank(b); });
+  return result;
 }
 
 std::string Describer::lastError() const {

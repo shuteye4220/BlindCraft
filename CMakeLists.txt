@@ -14,6 +14,9 @@ project(BlindCraft VERSION 0.1.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+# Static MSVC runtime for everything: no Visual C++ redistributable needed on
+# the player's PC, and every target must agree or linking fails.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 option(BLINDCRAFT_TESTS_ONLY "Build only the portable core and its tests" OFF)
 
@@ -136,9 +139,6 @@ target_compile_definitions(BlindCraft PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x06
   BLINDCRAFT_VERSION="${PROJECT_VERSION}")
 if(MSVC)
   target_compile_options(BlindCraft PRIVATE /W4 /utf-8 /permissive- /EHsc)
-  # Static runtime: no Visual C++ redistributable needed on the player's PC.
-  set_property(TARGET BlindCraft bwapi_client blindcraft_core PROPERTY
-    MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
   target_link_options(BlindCraft PRIVATE /DYNAMICBASE /NXCOMPAT)
 else()
   target_compile_options(BlindCraft PRIVATE -Wall -Wextra)

@@ -77,14 +77,14 @@ void Session::pruneSelection() {
 }
 
 std::vector<Unit> Session::commandUnits() const {
-  std::vector<Unit> out;
+  std::vector<Unit> result;
   for (Unit u : selection_)
-    if (u->exists()) out.push_back(u);
-  if (out.empty()) {
+    if (u->exists()) result.push_back(u);
+  if (result.empty()) {
     Unit u = unitAtCursor();
-    if (u && u->getPlayer() == Broodwar->self()) out.push_back(u);
+    if (u && u->getPlayer() == Broodwar->self()) result.push_back(u);
   }
-  return out;
+  return result;
 }
 
 void Session::speakSelection() {

@@ -141,13 +141,13 @@ bool Session::matchesFilter(Unit u, Filter f) const {
 }
 
 std::vector<Unit> Session::filterUnits(Filter f) const {
-  std::vector<Unit> out;
+  std::vector<Unit> result;
   Player me = Broodwar->self();
   const bool everyone = f == Filter::Enemies || f == Filter::Resources || !me;
   const Unitset& pool = everyone ? Broodwar->getAllUnits() : me->getUnits();
   for (Unit u : pool)
-    if (u->exists() && matchesFilter(u, f)) out.push_back(u);
-  return out;
+    if (u->exists() && matchesFilter(u, f)) result.push_back(u);
+  return result;
 }
 
 void Session::cycleFilter() {
