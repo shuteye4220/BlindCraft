@@ -30,9 +30,12 @@ class Installer {
   enum class Disc { None, StarCraft, BroodWar };
   struct DiscInfo {
     Disc kind = Disc::None;
-    std::string root;     // folder holding the archive, e.g. "D:\"
-    std::string archive;  // full path of INSTALL.EXE (or "... Archive")
+    std::string root;     // folder holding the archive, e.g. "D:\" ("" for images)
+    std::string archive;  // INSTALL.EXE: full path, or its path inside the image
+    std::string image;    // disc image file (.iso/.bin/...), if this is one
+    std::string label;    // image volume name, for logs
   };
+  enum class Result { Ok, WrongDisc, Failed };
 
   // Blocking menu: returns the chosen index, or -1 for Escape.
   int ask(const std::string& title, const std::vector<std::string>& options, int initial = 0);
@@ -42,9 +45,13 @@ class Installer {
   bool installDisc(Disc kind, const std::string& dir);
   DiscInfo findDisc(Disc wanted) const;
   DiscInfo identify(const std::string& root) const;
-  bool extractFrom(const DiscInfo& disc, const std::string& dir);
-  bool copyArchive(const DiscInfo& disc, const std::string& dir);
+  DiscInfo identifyImage(const std::string& file) const;
+  std::vector<DiscInfo> findImages(Disc wanted) const;
+  Result installFrom(const DiscInfo& disc, Disc kind, const std::string& dir);
+  bool extractFrom(const std::string& archive, Disc kind, const std::string& dir);
+  bool copyArchive(const DiscInfo& disc, const std::string& target);
   void copyDiscMaps(const DiscInfo& disc, const std::string& dir);
+  void copyImageMaps(const DiscInfo& disc, const std::string& dir);
   void writeRegistry(const std::string& dir);
   bool patch(const std::string& dir);
   std::string findPatch(const std::string& dir) const;

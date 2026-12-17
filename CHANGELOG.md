@@ -2,6 +2,22 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.3
+
+- **Install from disc image files.** The install assistant reads `.iso`,
+  `.img`, `.bin` and `.mdf` images of the StarCraft and Brood War CDs
+  directly: no mounting, no virtual drive, no admin rights, and it works
+  under Wine.
+  - Images in your Downloads, Desktop or Documents folder (or a folder just
+    inside them) are offered by name.
+  - You can also paste the path of any image.
+  - Maps on the image are copied too.
+- **Wrong disc detection.** After copying a disc's archive, the assistant
+  checks that it really is the StarCraft or the Brood War archive. If you
+  gave it the other disc, it says so instead of installing the wrong files.
+
+Everything in alpha.2 is included.
+
 ## v0.1.0-alpha.2
 
 Fixes from the first test of the install assistant.

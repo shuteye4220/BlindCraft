@@ -7,6 +7,7 @@
 #include <set>
 #include <system_error>
 
+#include "../core/IsoImage.h"
 #include "../platform/Download.h"
 #include "../platform/Launcher.h"
 #include "../platform/Mpq.h"
@@ -293,49 +294,154 @@ Installer::DiscInfo Installer::findDisc(Disc wanted) const {
   return {};
 }
 
+Installer::DiscInfo Installer::identifyImage(const std::string& file) const {
+  DiscInfo d;
+  IsoImage iso;
+  if (!iso.open(file)) return d;
+  IsoImage::Entry e;
+  for (const char* name : {"INSTALL.EXE", "StarCraft Archive", "Brood War Archive"}) {
+    if (iso.find(name, e) && !e.directory) {
+      d.archive = e.path;
+      break;
+    }
+  }
+  if (d.archive.empty()) return d;
+  d.image = file;
+  d.label = iso.label();
+  // The archive's contents are checked once it is copied; until then the
+  // Brood War disc's bw.ico and the volume name are good enough.
+  const std::string label = toLower(d.label);
+  d.kind = (iso.find("bw.ico", e) || label.find("brood") != std::string::npos) ? Disc::BroodWar : Disc::StarCraft;
+  return d;
+}
+
+std::vector<Installer::DiscInfo> Installer::findImages(Disc wanted) const {
+  std::vector<DiscInfo> out;
+  std::vector<std::string> places = {exeDir()};
+  const std::string home = envDir(L"USERPROFILE");
+  for (const char* sub : {"Downloads", "Desktop", "Documents"})
+    if (!home.empty()) places.push_back(joinPath(home, sub));
+  std::error_code ec;
+  std::set<std::string> seen;
+  for (const auto& place : places) {
+    // The folder itself and one level of sub-folders.
+    fs::recursive_directory_iterator it(pathFromUtf8(place), fs::directory_options::skip_permission_denied, ec),
+        end;
+    int looked = 0;
+    for (; !ec && it != end && looked < 5000; it.increment(ec), ++looked) {
+      if (it.depth() >= 1) it.disable_recursion_pending();
+      if (!it->is_regular_file(ec)) continue;
+      const std::string name = pathToUtf8(it->path().filename());
+      if (!looksLikeDiscImage(name) || it->file_size(ec) < 20 * 1024 * 1024) continue;
+      const std::string full = pathToUtf8(it->path());
+      if (!seen.insert(toLower(full)).second) continue;
+      DiscInfo d = identifyImage(full);
+      if (d.kind == wanted) out.push_back(d);
+      if (out.size() >= 8) return out;
+    }
+  }
+  return out;
+}
+
+Installer::Result Installer::installFrom(const DiscInfo& d, Disc kind, const std::string& dir) {
+  const bool bw = kind == Disc::BroodWar;
+  const std::string target = joinPath(dir, bw ? "BroodWar.mpq" : "StarCraft.mpq");
+  log("Using " + (d.image.empty() ? d.archive : d.image + " (volume " + d.label + ")"));
+  // Copy the archive first; everything else is read from the copy on the
+  // hard drive, which is faster than the disc and works the same for images.
+  if (!copyArchive(d, target)) return Result::Failed;
+  {
+    MpqArchive check;
+    const bool ok = check.open(target) && hasBaseName(archiveNames(check), bw ? "BrooDat.mpq" : "StarDat.mpq");
+    if (!ok) {
+      check.close();
+      DeleteFileW(widen(target).c_str());
+      log("Archive does not contain " + std::string(bw ? "BrooDat.mpq" : "StarDat.mpq") + ": wrong disc");
+      return Result::WrongDisc;
+    }
+  }
+  if (!extractFrom(target, kind, dir)) return Result::Failed;
+  if (d.image.empty()) copyDiscMaps(d, dir);
+  else copyImageMaps(d, dir);
+  return Result::Ok;
+}
+
 bool Installer::installDisc(Disc kind, const std::string& dir) {
   const bool bw = kind == Disc::BroodWar;
   const std::string discName = ctx_.t(bw ? "INSTALL_DISC_BW" : "INSTALL_DISC_SC");
+  auto attempt = [&](const DiscInfo& d) -> int {  // 1 done, 0 try again, -1 give up
+    const Result r = installFrom(d, kind, dir);
+    if (r == Result::Ok) return 1;
+    if (r == Result::WrongDisc) {
+      ctx_.audio.error();
+      ctx_.say("INSTALL_WRONG_DISC", {discName});
+      return 0;
+    }
+    return -1;
+  };
   for (;;) {
     DiscInfo d = findDisc(kind);
     if (d.kind == kind) {
       ctx_.say("INSTALL_FOUND_DISC", {discName, d.root});
-      log("Found " + discName + " at " + d.archive);
-      if (!extractFrom(d, dir) || !copyArchive(d, dir)) return false;
-      copyDiscMaps(d, dir);
-      return true;
+      const int r = attempt(d);
+      if (r != 0) return r > 0;
+      continue;
     }
-    std::vector<std::string> options = {ctx_.t("INSTALL_CHECK_AGAIN"), ctx_.t("INSTALL_TYPE_DISC_FOLDER")};
-    const int c = ask(ctx_.t("INSTALL_INSERT_DISC", {discName}), options);
+    // No disc in a drive: offer disc images found nearby, then the rest.
+    const std::vector<DiscInfo> images = findImages(kind);
+    std::vector<std::string> options;
+    for (const auto& img : images) {
+      const fs::path p = pathFromUtf8(img.image);
+      options.push_back(ctx_.t("INSTALL_USE_IMAGE",
+                               {pathToUtf8(p.filename()), pathToUtf8(p.parent_path().filename())}));
+    }
+    const int checkAgain = static_cast<int>(options.size());
+    options.push_back(ctx_.t("INSTALL_CHECK_AGAIN"));
+    options.push_back(ctx_.t("INSTALL_TYPE_DISC_FOLDER"));
+    const std::string title = images.empty() ? ctx_.t("INSTALL_INSERT_DISC", {discName})
+                                             : ctx_.t("INSTALL_IMAGES_FOUND", {discName, arg(static_cast<int>(images.size()))});
+    const int c = ask(title, options);
     if (c < 0) {
       ctx_.say("INSTALL_CANCELLED");
       return false;
     }
-    if (c == 1) {
-      std::string folder;
-      if (!askLine(ctx_.t("INSTALL_TYPE_DISC_PROMPT"), folder)) continue;
-      DiscInfo typed = identify(trim(folder));
-      if (typed.kind == kind) {
-        if (!extractFrom(typed, dir) || !copyArchive(typed, dir)) return false;
-        copyDiscMaps(typed, dir);
-        return true;
-      }
-      ctx_.audio.error();
-      ctx_.say(typed.archive.empty() ? "INSTALL_NO_ARCHIVE_THERE" : "INSTALL_WRONG_DISC", {discName});
+    if (c < checkAgain) {
+      const int r = attempt(images[static_cast<size_t>(c)]);
+      if (r != 0) return r > 0;
+      continue;
     }
+    if (c == checkAgain) continue;
+    std::string typed;
+    if (!askLine(ctx_.t("INSTALL_TYPE_DISC_PROMPT"), typed)) continue;
+    typed = trim(typed);
+    // Pasted paths often come with quotes.
+    if (typed.size() >= 2 && typed.front() == '"' && typed.back() == '"') typed = typed.substr(1, typed.size() - 2);
+    DiscInfo t = (fileExists(typed) && looksLikeDiscImage(typed)) ? identifyImage(typed) : identify(typed);
+    if (t.archive.empty()) {
+      ctx_.audio.error();
+      ctx_.say("INSTALL_NO_ARCHIVE_THERE");
+      continue;
+    }
+    if (t.kind != kind) {
+      ctx_.audio.error();
+      ctx_.say("INSTALL_WRONG_DISC", {discName});
+      continue;
+    }
+    const int r = attempt(t);
+    if (r != 0) return r > 0;
   }
 }
 
-bool Installer::extractFrom(const DiscInfo& disc, const std::string& dir) {
+bool Installer::extractFrom(const std::string& archive, Disc kind, const std::string& dir) {
   MpqArchive mpq;
-  if (!mpq.open(disc.archive)) {
+  if (!mpq.open(archive)) {
     ctx_.audio.error();
-    ctx_.say("INSTALL_CANT_READ", {disc.archive});
+    ctx_.say("INSTALL_CANT_READ", {archive});
     return false;
   }
-  const bool bw = disc.kind == Disc::BroodWar;
+  const bool bw = kind == Disc::BroodWar;
   const auto names = archiveNames(mpq);
-  log("Archive " + disc.archive + " lists " + std::to_string(names.size()) + " files:");
+  log("Archive " + archive + " lists " + std::to_string(names.size()) + " files:");
   for (const auto& n : names) log("  " + n);
 
   std::set<std::string> done;
@@ -395,21 +501,42 @@ bool Installer::extractFrom(const DiscInfo& disc, const std::string& dir) {
   return true;
 }
 
-bool Installer::copyArchive(const DiscInfo& disc, const std::string& dir) {
-  const bool bw = disc.kind == Disc::BroodWar;
-  const std::string target = joinPath(dir, bw ? "BroodWar.mpq" : "StarCraft.mpq");
-  ctx_.say("INSTALL_COPYING_ARCHIVE", {bw ? "BroodWar.mpq" : "StarCraft.mpq"});
-  CopyProgress prog{&ctx_, GetTickCount64()};
-  if (!CopyFileExW(widen(disc.archive).c_str(), widen(target).c_str(), &copyProgress, &prog, nullptr, 0)) {
-    ctx_.audio.error();
-    ctx_.say("INSTALL_COPY_FAILED", {winErrorText(GetLastError())});
-    log("FAILED copying " + disc.archive);
+bool Installer::copyArchive(const DiscInfo& disc, const std::string& target) {
+  const std::string shortName = baseName(target);
+  ctx_.say("INSTALL_COPYING_ARCHIVE", {shortName});
+  bool ok;
+  if (!disc.image.empty()) {
+    IsoImage iso;
+    IsoImage::Entry e;
+    ok = iso.open(disc.image) && iso.find(disc.archive, e);
+    uint64_t last = GetTickCount64();
+    ok = ok && iso.extract(e, target, [&](uint64_t done, uint64_t total) {
+      if (total > 0 && GetTickCount64() - last > 10000) {
+        last = GetTickCount64();
+        ctx_.say("INSTALL_PERCENT", {arg(static_cast<int>(done * 100 / total))}, false);
+      }
+      return true;
+    });
+    if (!ok) {
+      ctx_.audio.error();
+      ctx_.say("INSTALL_CANT_READ", {disc.image});
+    }
+  } else {
+    CopyProgress prog{&ctx_, GetTickCount64()};
+    ok = CopyFileExW(widen(disc.archive).c_str(), widen(target).c_str(), &copyProgress, &prog, nullptr, 0) != 0;
+    if (!ok) {
+      ctx_.audio.error();
+      ctx_.say("INSTALL_COPY_FAILED", {winErrorText(GetLastError())});
+    }
+  }
+  if (!ok) {
+    log("FAILED copying " + (disc.image.empty() ? disc.archive : disc.image + " : " + disc.archive));
     return false;
   }
   // Files copied from a CD keep the read-only flag; the patcher must be
   // able to work in the folder.
   SetFileAttributesW(widen(target).c_str(), FILE_ATTRIBUTE_NORMAL);
-  log("Copied " + disc.archive + " to " + target);
+  log("Copied " + (disc.image.empty() ? disc.archive : disc.image + " : " + disc.archive) + " to " + target);
   return true;
 }
 
@@ -444,6 +571,29 @@ void Installer::copyDiscMaps(const DiscInfo& disc, const std::string& dir) {
     }
   }
   log("Copied " + std::to_string(copied) + " map(s) from " + disc.root);
+  if (copied) ctx_.announce("INSTALL_MAPS", {arg(copied)});
+}
+
+void Installer::copyImageMaps(const DiscInfo& disc, const std::string& dir) {
+  IsoImage iso;
+  if (!iso.open(disc.image)) return;
+  const auto entries = iso.list();
+  log("Image " + disc.image + " top level:");
+  for (const auto& e : entries)
+    if (e.path.find('\\') == std::string::npos) log(std::string("  ") + (e.directory ? "[folder] " : "") + e.path);
+  const std::string group = disc.kind == Disc::BroodWar ? "BroodWar" : "StarCraft";
+  int copied = 0;
+  for (const auto& e : entries) {
+    if (e.directory || copied >= 2000) continue;
+    const std::string low = toLower(e.path);
+    const std::string ext = low.size() > 4 ? low.substr(low.size() - 4) : "";
+    if (ext != ".scm" && ext != ".scx") continue;
+    // IsoImage only returns safe name parts, so no ".." or drive letters.
+    const size_t at = low.rfind("maps\\");
+    const std::string target = at != std::string::npos ? e.path.substr(at) : "maps\\" + group + "\\" + e.path;
+    if (iso.extract(e, joinPath(dir, target), nullptr)) ++copied;
+  }
+  log("Copied " + std::to_string(copied) + " map(s) from " + disc.image);
   if (copied) ctx_.announce("INSTALL_MAPS", {arg(copied)});
 }
 

@@ -10,8 +10,9 @@ Bug reports from real games are very welcome.
 
 ## What it does
 
-- **Install from your CDs without Blizzard's setup program.** A spoken
-  install assistant copies the game off the StarCraft and Brood War discs,
+- **Install from your CDs or disc image files without Blizzard's setup
+  program.** A spoken install assistant copies the game off the StarCraft and
+  Brood War discs or their `.iso`/`.bin` images (read directly, no mounting),
   runs Blizzard's 1.16.1 patch (checking its signature), stops it from
   updating further, and puts BWAPI in place.
 - **Game setup without StarCraft's menus.** Pick a custom game against the

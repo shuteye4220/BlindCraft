@@ -25,6 +25,7 @@ add_library(blindcraft_core STATIC
   src/core/Config.cpp
   src/core/Direction.cpp
   src/core/EventBatcher.cpp
+  src/core/IsoImage.cpp
   src/core/Lang.cpp
   src/core/Names.cpp
   src/core/Sonify.cpp
@@ -39,6 +40,7 @@ endif()
 enable_testing()
 add_executable(test_core tests/test_core.cpp)
 target_link_libraries(test_core PRIVATE blindcraft_core)
+target_compile_definitions(test_core PRIVATE BLINDCRAFT_TEST_DATA="${CMAKE_SOURCE_DIR}/tests/data")
 add_test(NAME core COMMAND test_core)
 
 if(BLINDCRAFT_TESTS_ONLY)

@@ -4,12 +4,17 @@
 // SPDX-License-Identifier: MIT
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
+#include <vector>
 
 #include "core/CmdLine.h"
 #include "core/Config.h"
 #include "core/Direction.h"
 #include "core/EventBatcher.h"
+#include "core/IsoImage.h"
 #include "core/Lang.h"
 #include "core/Names.h"
 #include "core/Sonify.h"
@@ -182,6 +187,79 @@ static void testSonify() {
   CHECK(rowToHz(0, 128) > rowToHz(64, 128));
 }
 
+#ifndef BLINDCRAFT_TEST_DATA
+#define BLINDCRAFT_TEST_DATA "tests/data"
+#endif
+
+static std::vector<char> readAll(const std::filesystem::path& p) {
+  std::ifstream f(p, std::ios::binary);
+  return std::vector<char>(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+}
+
+static void checkIso(const std::string& path, const char* what) {
+  namespace fs = std::filesystem;
+  IsoImage iso;
+  CHECK(iso.open(path));
+  if (!iso.isOpen()) {
+    std::printf("  (%s image did not open)\n", what);
+    return;
+  }
+  CHECK_EQ(iso.label(), std::string("BROODWAR"));
+  CHECK(iso.joliet());
+  IsoImage::Entry e;
+  CHECK(iso.find("install.exe", e));
+  CHECK_EQ(e.size, 300000u);
+  CHECK(iso.find("BW.ICO", e));
+  CHECK(iso.find("maps\\(2)Lost Temple.scm", e));  // long name with spaces via Joliet
+  CHECK(iso.find("Maps/BroodWar/(4)Python 1.3.scx", e));
+  CHECK(iso.find("Deep\\A\\B\\C\\readme.txt", e));
+  CHECK(!iso.find("nothing.txt", e));
+  CHECK(iso.list(20000, 2).size() < iso.list().size());  // depth limit works
+
+  const fs::path out = fs::temp_directory_path() / "bc_iso_extract.bin";
+  CHECK(iso.find("INSTALL.EXE", e));
+  uint64_t lastDone = 0;
+  CHECK(iso.extract(e, out.string(), [&](uint64_t d, uint64_t) { lastDone = d; return true; }));
+  CHECK_EQ(lastDone, static_cast<uint64_t>(300000));
+  const auto data = readAll(out);
+  bool same = data.size() == 300000;
+  for (size_t i = 0; same && i < data.size(); ++i) same = static_cast<unsigned char>(data[i]) == (i * 7) % 256;
+  CHECK(same);
+  // Cancelling leaves nothing behind.
+  fs::remove(out);
+  CHECK(!iso.extract(e, out.string(), [](uint64_t, uint64_t) { return false; }));
+  CHECK(!fs::exists(out));
+  CHECK(!fs::exists(fs::path(out.string() + ".part")));
+}
+
+static void testIso() {
+  namespace fs = std::filesystem;
+  const std::string cooked = std::string(BLINDCRAFT_TEST_DATA) + "/test.iso";
+  checkIso(cooked, "2048-byte");
+  // Turn it into a raw 2352-byte-sector image (as in .bin/.cue rips).
+  const auto data = readAll(cooked);
+  CHECK(!data.empty() && data.size() % 2048 == 0);
+  for (int mode : {1, 2}) {
+    const fs::path raw = fs::temp_directory_path() / (mode == 1 ? "bc_raw1.bin" : "bc_raw2.bin");
+    std::ofstream f(raw, std::ios::binary);
+    const char sync[12] = {0, char(0xFF), char(0xFF), char(0xFF), char(0xFF), char(0xFF),
+                           char(0xFF), char(0xFF), char(0xFF), char(0xFF), char(0xFF), 0};
+    for (size_t s = 0; s < data.size() / 2048; ++s) {
+      std::vector<char> sector(2352, 0);
+      std::copy(sync, sync + 12, sector.begin());
+      sector[15] = static_cast<char>(mode);
+      std::copy(data.begin() + s * 2048, data.begin() + (s + 1) * 2048, sector.begin() + (mode == 1 ? 16 : 24));
+      f.write(sector.data(), 2352);
+    }
+    f.close();
+    checkIso(raw.string(), mode == 1 ? "raw mode 1" : "raw mode 2");
+    fs::remove(raw);
+  }
+  IsoImage bad;
+  CHECK(!bad.open(std::string(BLINDCRAFT_TEST_DATA) + "/does-not-exist.iso"));
+  CHECK(looksLikeDiscImage("StarCraft.ISO") && looksLikeDiscImage("bw.bin") && !looksLikeDiscImage("x.exe"));
+}
+
 int main() {
   testText();
   testLang();
@@ -191,6 +269,7 @@ int main() {
   testBatcher();
   testCmdLine();
   testSonify();
+  testIso();
   std::printf("%d checks, %d failures\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;
 }

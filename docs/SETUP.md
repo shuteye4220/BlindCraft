@@ -18,9 +18,10 @@ It walks you through these steps:
 1. **Folder.** Choose where StarCraft goes: `C:\Games\StarCraft`, one in
    your user folder, or one you type. Only English letters work, because
    StarCraft 1.16.1 can't open other paths.
-2. **StarCraft disc.** Insert it (a mounted disc image works too). The
-   assistant copies the game files out of the disc's `INSTALL.EXE`, plus the
-   maps, then copies `INSTALL.EXE` itself as `StarCraft.mpq`.
+2. **StarCraft disc.** Insert it, or use a **disc image file** instead (see
+   below). The assistant copies `INSTALL.EXE` in as `StarCraft.mpq`, checks
+   it really is the StarCraft archive, then takes the game files out of it.
+   It also copies the maps from the disc.
 3. **Brood War disc.** The same, ending with `BroodWar.mpq`.
 4. **Patch to 1.16.1.** It looks for `SC-1161.exe` or `BW-1161.exe` in your
    Downloads folder. If neither is there, it offers to download Blizzard's
@@ -32,6 +33,24 @@ It walks you through these steps:
    `bwapi-data` folder into the game, and remembers the game folder.
 
 Then the game setup menu opens and you can play.
+
+### Using disc images instead of the CDs
+
+Rip each CD once to an image file, then you never need the discs again.
+BlindCraft reads the images itself: no mounting, no virtual drive, no admin
+rights, and it works under Wine too.
+
+- **Formats:** `.iso` and `.img` (2048-byte sectors), and raw `.bin` (from
+  bin/cue rips) and `.mdf` (2352-byte sectors).
+- **Finding them:** put the images in your Downloads, Desktop or Documents
+  folder, or in a folder directly inside one of those. The assistant then
+  offers them by name. Otherwise choose "Type the path of a disc image file"
+  and paste the full path (quotes are fine).
+- **Making them:**
+  - On Windows, a free tool such as ImgBurn ("Create image file from disc")
+    makes `.iso` files.
+  - On Linux, run `dd if=/dev/sr0 of=starcraft.iso bs=2048 status=progress`
+    for each disc.
 
 Everything the assistant does is written to `BlindCraft-install.log` in the
 game folder. If it says files are missing from a disc, please send that log
