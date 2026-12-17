@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -22,16 +23,33 @@ struct LaunchResult {
 // Returns "" when nothing is found.
 std::string findStarCraftDir(const std::string& configured);
 
-// "1.16.1.1" etc. from StarCraft.exe's version resource, or "" if unknown.
+// StarCraft.exe's version resource: the file version and the product
+// version ("1.16.1.1" etc., "" if unknown). BWAPI checks the product one.
+struct ExeVersion {
+  std::string file;
+  std::string product;
+};
+ExeVersion starCraftVersions(const std::string& scDir);
+// True when both versions are 1.16.1 (any fourth number), as BWAPI needs.
+bool isBwapiVersion(const ExeVersion& v);
+// The product version, kept for messages.
 std::string starCraftVersion(const std::string& scDir);
+
+// Texts of the visible top-level windows (and their controls) that belong
+// to any of `pids`, e.g. a message box. At most 20.
+std::vector<std::string> windowTextsOf(const std::vector<DWORD>& pids);
 
 // The StarCraft window, if StarCraft is running.
 HWND findStarCraftWindow();
 bool isStarCraftRunning();
 
 // Starts StarCraft suspended, loads bwapi-data\BWAPI.dll into it, then lets
-// it run. Never touches a StarCraft that is already running.
-LaunchResult launchWithBwapi(const std::string& scDir);
+// it run. Never touches a StarCraft that is already running. While BWAPI
+// loads, `whileLoading` (if set) is called about 5 times a second with
+// StarCraft's process id, e.g. to log a message box BWAPI shows. Loading
+// waits as long as StarCraft shows a window, else up to 30 seconds.
+LaunchResult launchWithBwapi(const std::string& scDir,
+                             const std::function<void(DWORD pid)>& whileLoading = {});
 
 // Closes a StarCraft that BlindCraft itself started (never any other
 // process): asks its window to close, then ends it if it doesn't within

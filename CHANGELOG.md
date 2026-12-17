@@ -2,6 +2,21 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.7
+
+- **Your game settings survive the BWAPI.dll copy.** Alpha.6 copied BWAPI's
+  default `bwapi.ini` along with `BWAPI.dll`, overwriting the map and game
+  you had just chosen. An existing `bwapi.ini` is now never replaced.
+- **Version check that matches BWAPI's.** BWAPI checks StarCraft.exe's
+  *product* version; BlindCraft only checked the *file* version. Both are
+  now checked and written to `BlindCraft.log` at every start. If either
+  isn't 1.16.1, BlindCraft offers to run the 1.16.1 patch again, start
+  anyway, or exit.
+- **StarCraft's message boxes are logged.** Any window StarCraft shows while
+  BWAPI loads (such as BWAPI's version warning) goes into `BlindCraft.log`.
+  BlindCraft keeps waiting while one is open, so taking your time to read
+  it no longer makes the launch time out.
+
 ## v0.1.0-alpha.6
 
 - **BWAPI.dll is put in place automatically.** If the StarCraft folder's

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 #include "Launcher.h"
 
+#include <algorithm>
+#include <cstdint>
+
 #include <tlhelp32.h>
 
 #include <vector>
@@ -52,22 +55,74 @@ std::string findStarCraftDir(const std::string& configured) {
   return reg;
 }
 
-std::string starCraftVersion(const std::string& scDir) {
+ExeVersion starCraftVersions(const std::string& scDir) {
+  ExeVersion v;
   const std::wstring exe = widen(joinPath(scDir, "StarCraft.exe"));
   DWORD handle = 0;
   DWORD size = GetFileVersionInfoSizeW(exe.c_str(), &handle);
-  if (size == 0 || size > 1024 * 1024) return {};
+  if (size == 0 || size > 1024 * 1024) return v;
   std::vector<BYTE> data(size);
-  if (!GetFileVersionInfoW(exe.c_str(), 0, size, data.data())) return {};
+  if (!GetFileVersionInfoW(exe.c_str(), 0, size, data.data())) return v;
   VS_FIXEDFILEINFO* info = nullptr;
   UINT len = 0;
   if (!VerQueryValueW(data.data(), L"\\", reinterpret_cast<void**>(&info), &len) || !info ||
       len < sizeof(VS_FIXEDFILEINFO))
-    return {};
-  return std::to_string(HIWORD(info->dwFileVersionMS)) + "." +
-         std::to_string(LOWORD(info->dwFileVersionMS)) + "." +
-         std::to_string(HIWORD(info->dwFileVersionLS)) + "." +
-         std::to_string(LOWORD(info->dwFileVersionLS));
+    return v;
+  auto text = [](DWORD ms, DWORD ls) {
+    return std::to_string(HIWORD(ms)) + "." + std::to_string(LOWORD(ms)) + "." + std::to_string(HIWORD(ls)) +
+           "." + std::to_string(LOWORD(ls));
+  };
+  v.file = text(info->dwFileVersionMS, info->dwFileVersionLS);
+  v.product = text(info->dwProductVersionMS, info->dwProductVersionLS);
+  return v;
+}
+
+namespace {
+bool is1161(const std::string& v) { return v == "1.16.1" || v.rfind("1.16.1.", 0) == 0; }
+}  // namespace
+
+bool isBwapiVersion(const ExeVersion& v) { return is1161(v.file) && is1161(v.product); }
+
+std::string starCraftVersion(const std::string& scDir) { return starCraftVersions(scDir).product; }
+
+namespace {
+struct WindowScan {
+  const std::vector<DWORD>* pids;
+  std::vector<std::string> texts;
+};
+
+void appendWindowText(HWND h, std::string& text) {
+  wchar_t buf[512];
+  const int n = GetWindowTextW(h, buf, 512);
+  if (n > 0) {
+    if (!text.empty()) text += ". ";
+    text += narrow(std::wstring(buf, static_cast<size_t>(n)));
+  }
+}
+
+BOOL CALLBACK scanChildWindow(HWND child, LPARAM lp) {
+  if (IsWindowVisible(child)) appendWindowText(child, *reinterpret_cast<std::string*>(lp));
+  return TRUE;
+}
+
+BOOL CALLBACK scanTopWindow(HWND w, LPARAM lp) {
+  auto* c = reinterpret_cast<WindowScan*>(lp);
+  DWORD pid = 0;
+  GetWindowThreadProcessId(w, &pid);
+  if (!IsWindowVisible(w) || std::find(c->pids->begin(), c->pids->end(), pid) == c->pids->end())
+    return TRUE;
+  std::string text;
+  appendWindowText(w, text);
+  EnumChildWindows(w, &scanChildWindow, reinterpret_cast<LPARAM>(&text));
+  if (!text.empty() && c->texts.size() < 20) c->texts.push_back(text);
+  return TRUE;
+}
+}  // namespace
+
+std::vector<std::string> windowTextsOf(const std::vector<DWORD>& pids) {
+  WindowScan c{&pids, {}};
+  EnumWindows(&scanTopWindow, reinterpret_cast<LPARAM>(&c));
+  return c.texts;
 }
 
 HWND findStarCraftWindow() { return FindWindowW(L"SWarClass", nullptr); }
@@ -89,7 +144,7 @@ bool isStarCraftRunning() {
   return found;
 }
 
-LaunchResult launchWithBwapi(const std::string& scDir) {
+LaunchResult launchWithBwapi(const std::string& scDir, const std::function<void(DWORD pid)>& whileLoading) {
   LaunchResult r;
   const std::string exePath = joinPath(scDir, "StarCraft.exe");
   const std::string dllPath = joinPath(joinPath(scDir, "bwapi-data"), "BWAPI.dll");
@@ -147,7 +202,20 @@ LaunchResult launchWithBwapi(const std::string& scDir) {
     VirtualFreeEx(pi.hProcess, remote, 0, MEM_RELEASE);
     return fail("ERR_INJECT_FAILED");
   }
-  const DWORD wait = WaitForSingleObject(thread, 30000);
+  // BWAPI checks the StarCraft version while loading and may show a message
+  // box that waits for the player, so keep waiting while one is up.
+  DWORD wait = WAIT_TIMEOUT;
+  const std::vector<DWORD> self{pi.dwProcessId};
+  uint64_t deadline = GetTickCount64() + 30000;
+  const uint64_t hardLimit = GetTickCount64() + 10 * 60 * 1000;
+  for (;;) {
+    wait = WaitForSingleObject(thread, 200);
+    if (wait != WAIT_TIMEOUT) break;
+    if (whileLoading) whileLoading(pi.dwProcessId);
+    const uint64_t now = GetTickCount64();
+    if (!windowTextsOf(self).empty()) deadline = now + 30000;
+    if (now >= deadline || now >= hardLimit) break;
+  }
   DWORD module = 0;
   GetExitCodeThread(thread, &module);
   CloseHandle(thread);

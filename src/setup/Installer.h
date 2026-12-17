@@ -31,6 +31,10 @@ class Installer {
   // download from Microsoft and install. Logs to BlindCraft.log. Returns
   // false if something is still missing; what is missing has been spoken.
   bool prepareLaunch(const std::string& scDir);
+  // Logs StarCraft.exe's versions to BlindCraft.log. If they aren't 1.16.1,
+  // offers to run the 1.16.1 patch again, start anyway, or exit. Returns
+  // false if the player chose to exit.
+  bool checkVersion(const std::string& scDir);
 
  private:
   enum class Disc { None, StarCraft, BroodWar };

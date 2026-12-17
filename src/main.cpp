@@ -15,6 +15,7 @@
 //   --setup       show the game setup menu even if StarCraft is running
 //   --install     install StarCraft + Brood War from the CDs (also offered
 //                 automatically when StarCraft can't be found)
+#include <algorithm>
 #include <BWAPI.h>
 #include <BWAPI/Client.h>
 
@@ -184,8 +185,14 @@ int run(int argc, char** argv) {
     }
     scDir = installed;
   }
-  const std::string version = starCraftVersion(scDir);
-  if (!version.empty() && version.rfind("1.16.1", 0) != 0) ctx.announce("WRONG_VERSION", {version});
+  {
+    Installer check(ctx, console);
+    if (!check.checkVersion(scDir)) {
+      ctx.say("PROGRAM_SHUTDOWN");
+      Sleep(800);
+      return 0;
+    }
+  }
 
   if (!ctx.keys.start()) ctx.announce("ERR_KEYBOARD_HOOK");
 
@@ -198,7 +205,14 @@ int run(int argc, char** argv) {
       if (!check.prepareLaunch(scDir)) return false;
     }
     ctx.say("LAUNCHING");
-    LaunchResult r = launchWithBwapi(scDir);
+    std::vector<std::string> seen;  // message boxes StarCraft shows while BWAPI loads
+    LaunchResult r = launchWithBwapi(scDir, [&](DWORD pid) {
+      for (const auto& t : windowTextsOf({pid})) {
+        if (std::find(seen.begin(), seen.end(), t) != seen.end() || seen.size() >= 20) continue;
+        seen.push_back(t);
+        appendToLog(exeDir(), "StarCraft window while loading BWAPI: " + t);
+      }
+    });
     appendToLog(exeDir(), "Launch " + joinPath(scDir, "StarCraft.exe") + ": " +
                               (r.ok ? std::string("ok") : r.errorKey + " " + r.errorDetail));
     if (!r.ok) {

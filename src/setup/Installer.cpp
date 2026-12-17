@@ -120,38 +120,6 @@ DWORD CALLBACK copyProgress(LARGE_INTEGER total, LARGE_INTEGER done, LARGE_INTEG
 }
 
 // Reading the patcher's windows aloud.
-struct DialogScan {
-  const std::vector<DWORD>* pids;
-  std::vector<std::string> texts;
-};
-
-void appendWindowText(HWND h, std::string& text) {
-  wchar_t buf[512];
-  const int n = GetWindowTextW(h, buf, 512);
-  if (n > 0) {
-    if (!text.empty()) text += ". ";
-    text += narrow(std::wstring(buf, static_cast<size_t>(n)));
-  }
-}
-
-BOOL CALLBACK scanChildWindow(HWND child, LPARAM lp) {
-  if (IsWindowVisible(child)) appendWindowText(child, *reinterpret_cast<std::string*>(lp));
-  return TRUE;
-}
-
-BOOL CALLBACK scanTopWindow(HWND w, LPARAM lp) {
-  auto* c = reinterpret_cast<DialogScan*>(lp);
-  DWORD pid = 0;
-  GetWindowThreadProcessId(w, &pid);
-  if (!IsWindowVisible(w) || std::find(c->pids->begin(), c->pids->end(), pid) == c->pids->end())
-    return TRUE;
-  std::string text;
-  appendWindowText(w, text);
-  EnumChildWindows(w, &scanChildWindow, reinterpret_cast<LPARAM>(&text));
-  if (!text.empty() && c->texts.size() < 20) c->texts.push_back(text);
-  return TRUE;
-}
-
 }  // namespace
 
 Installer::Installer(Context& ctx, KeyWindow& in) : ctx_(ctx), in_(in), menus_(ctx) {}
@@ -216,7 +184,7 @@ std::string Installer::run() {
     if (n) ctx_.announce("INSTALL_MAPS", {arg(n)});
   }
   writeRegistry(dir);
-  if (starCraftVersion(dir).rfind("1.16.1", 0) == 0) {
+  if (isBwapiVersion(starCraftVersions(dir))) {
     ctx_.say("INSTALL_PATCHED");
   } else if (!patch(dir)) {
     return {};
@@ -706,9 +674,10 @@ bool Installer::patch(const std::string& dir) {
     if (c != 1) return false;
   }
   if (!runPatcher(patchPath, dir)) return false;
-  const std::string version = starCraftVersion(dir);
-  log("StarCraft.exe version after patch: " + version);
-  if (version.rfind("1.16.1", 0) != 0) {
+  const ExeVersion v = starCraftVersions(dir);
+  const std::string version = v.product;
+  log("StarCraft.exe version after patch: file " + v.file + ", product " + v.product);
+  if (!isBwapiVersion(v)) {
     ctx_.audio.error();
     ctx_.say("INSTALL_PATCH_WRONG_VERSION", {version.empty() ? "?" : version, logPath_});
     return false;
@@ -761,9 +730,7 @@ bool Installer::runPatcher(const std::string& patchPath, const std::string& dir)
 }
 
 void Installer::speakDialogs(const std::vector<DWORD>& pids) {
-  DialogScan c{&pids, {}};
-  EnumWindows(&scanTopWindow, reinterpret_cast<LPARAM>(&c));
-  for (const auto& t : c.texts) {
+  for (const auto& t : windowTextsOf(pids)) {
     if (std::find(spokenDialogs_.begin(), spokenDialogs_.end(), t) != spokenDialogs_.end()) continue;
     spokenDialogs_.push_back(t);
     if (spokenDialogs_.size() > 50) spokenDialogs_.erase(spokenDialogs_.begin());
@@ -780,6 +747,8 @@ bool Installer::installBwapi(const std::string& dir) {
   bool ok = true;
   for (const char* name : {"BWAPI.dll", "bwapi.ini"}) {
     const std::string src = joinPath(from, name), dst = joinPath(to, name);
+    // An existing bwapi.ini holds the player's game settings: keep it.
+    if (std::string(name) == "bwapi.ini" && fileExists(dst)) continue;
     if (fileExists(src) && src != dst) {
       if (!CopyFileW(widen(src).c_str(), widen(dst).c_str(), FALSE)) ok = false;
     }
@@ -823,6 +792,25 @@ std::string joinNames(const std::vector<std::string>& names) {
   return out;
 }
 }  // namespace
+
+bool Installer::checkVersion(const std::string& scDir) {
+  logPath_ = joinPath(exeDir(), "BlindCraft.log");
+  for (;;) {
+    const ExeVersion v = starCraftVersions(scDir);
+    log("StarCraft.exe in " + scDir + ": file version " + (v.file.empty() ? "unknown" : v.file) +
+        ", product version " + (v.product.empty() ? "unknown" : v.product));
+    if (isBwapiVersion(v)) return true;
+    const std::string unknown = ctx_.t("VERSION_UNKNOWN");
+    const int c = ask(ctx_.t("VERSION_QUESTION", {v.file.empty() ? unknown : v.file, v.product.empty() ? unknown : v.product}),
+                      {ctx_.t("VERSION_PATCH"), ctx_.t("VERSION_START_ANYWAY"), ctx_.t("VERSION_EXIT")});
+    if (c == 1) return true;
+    if (c != 0) return false;
+    logPath_ = joinPath(scDir, "BlindCraft-install.log");
+    const bool ok = patch(scDir);
+    logPath_ = joinPath(exeDir(), "BlindCraft.log");
+    log(std::string("Re-patch: ") + (ok ? "done" : "failed or cancelled; details in BlindCraft-install.log"));
+  }
+}
 
 bool Installer::prepareLaunch(const std::string& scDir) {
   logPath_ = joinPath(exeDir(), "BlindCraft.log");
