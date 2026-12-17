@@ -27,6 +27,11 @@ class MpqArchive {
   // names they expect.
   std::vector<std::string> list(const std::vector<std::string>& extraNames) const;
   int64_t size(const std::string& name) const;
+  // Entries the archive has no name for. StormLib calls them
+  // "File00000123.xxx" and can open them by that name.
+  std::vector<std::string> unnamed() const;
+  // Reads a whole (small) file into memory. False if missing or too big.
+  bool read(const std::string& name, size_t maxBytes, std::string& out) const;
   // Extracts to `destPath` (UTF-8), writing a .part file first. `progress`
   // gets bytes done; return false from it to cancel.
   bool extract(const std::string& name, const std::string& destPath,

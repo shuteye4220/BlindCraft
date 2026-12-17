@@ -48,6 +48,14 @@ std::string mpqName(std::string n) {
   return n;
 }
 
+bool isPseudoName(const std::string& n) {
+  // File00000123.ext, with any extension StormLib guessed.
+  if (n.size() < 13 || n.compare(0, 4, "File") != 0 || n[12] != '.') return false;
+  for (size_t i = 4; i < 12; ++i)
+    if (n[i] < '0' || n[i] > '9') return false;
+  return true;
+}
+
 }  // namespace
 
 bool MpqArchive::open(const std::string& path) {
@@ -77,8 +85,9 @@ std::vector<std::string> MpqArchive::list(const std::vector<std::string>& extraN
   if (find) {
     do {
       std::string n = fd.cFileName;
-      // Entries without a real name show up as File00001234.xxx; skip them.
-      if (n.rfind("File", 0) == 0 && n.size() == 16 && n[12] == '.') continue;
+      // Entries without a real name show up as File00001234.xxx; unnamed()
+      // lists those.
+      if (isPseudoName(n)) continue;
       if (seen.insert(toLower(n)).second) out.push_back(n);
       if (out.size() > 20000) break;
     } while (SFileFindNextFile(find, &fd));
@@ -87,6 +96,42 @@ std::vector<std::string> MpqArchive::list(const std::vector<std::string>& extraN
   for (const auto& n : extraNames)
     if (has(n) && seen.insert(toLower(n)).second) out.push_back(n);
   return out;
+}
+
+std::vector<std::string> MpqArchive::unnamed() const {
+  std::vector<std::string> out;
+  if (!handle_) return out;
+  SFILE_FIND_DATA fd;
+  HANDLE find = SFileFindFirstFile(static_cast<HANDLE>(handle_), "*", &fd, nullptr);
+  if (!find) return out;
+  do {
+    if (isPseudoName(fd.cFileName)) out.push_back(fd.cFileName);
+    if (out.size() > 20000) break;
+  } while (SFileFindNextFile(find, &fd));
+  SFileFindClose(find);
+  return out;
+}
+
+bool MpqArchive::read(const std::string& name, size_t maxBytes, std::string& out) const {
+  out.clear();
+  if (!handle_) return false;
+  HANDLE f = nullptr;
+  if (!SFileOpenFileEx(static_cast<HANDLE>(handle_), mpqName(name).c_str(), SFILE_OPEN_FROM_MPQ, &f)) return false;
+  DWORD high = 0;
+  const DWORD low = SFileGetFileSize(f, &high);
+  if (low == SFILE_INVALID_SIZE || high != 0 || low > maxBytes) {
+    SFileCloseFile(f);
+    return false;
+  }
+  out.resize(low);
+  DWORD got = 0;
+  const bool ok = low == 0 || SFileReadFile(f, &out[0], low, &got, nullptr) || GetLastError() == ERROR_HANDLE_EOF;
+  SFileCloseFile(f);
+  if (!ok || got != low) {
+    out.clear();
+    return false;
+  }
+  return true;
 }
 
 int64_t MpqArchive::size(const std::string& name) const {

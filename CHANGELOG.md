@@ -2,6 +2,21 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.4
+
+- **Multiplayer maps from the CDs.** The CD archives keep their maps without
+  file names (only Blizzard's installer knew them). BlindCraft now finds
+  them by their contents and names them from each map's own title and
+  player count, for example `(4)Lost Temple.scm`. They go into
+  `maps\StarCraft` and `maps\BroodWar`.
+  - **Already installed?** You don't need to reinstall or use the discs.
+    The first time the game setup's map list would be empty, BlindCraft gets
+    the maps out of the `StarCraft.mpq` and `BroodWar.mpq` already in your
+    game folder, and logs what it found to `BlindCraft-maps.log`.
+  - New installs (and resumed ones) do this during the install.
+- The install log now lists the unnamed entries in each archive, for
+  diagnosing other disc editions.
+
 ## v0.1.0-alpha.3
 
 - **Install from disc image files.** The install assistant reads `.iso`,

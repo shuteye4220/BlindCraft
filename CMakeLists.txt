@@ -21,6 +21,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 option(BLINDCRAFT_TESTS_ONLY "Build only the portable core and its tests" OFF)
 
 add_library(blindcraft_core STATIC
+  src/core/ChkInfo.cpp
   src/core/CmdLine.cpp
   src/core/Config.cpp
   src/core/Direction.cpp
@@ -151,6 +152,7 @@ add_executable(BlindCraft
   src/platform/Wine.cpp
   src/setup/GameSetup.cpp
   src/setup/Installer.cpp
+  src/setup/MapRecovery.cpp
   src/speech/Speech.cpp)
 target_include_directories(BlindCraft PRIVATE src ${miniaudio_SOURCE_DIR})
 target_link_libraries(BlindCraft PRIVATE blindcraft_core bwapi_client storm

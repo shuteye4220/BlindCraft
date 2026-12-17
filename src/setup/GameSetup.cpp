@@ -4,9 +4,11 @@
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
+#include <fstream>
 #include <system_error>
 
 #include "../platform/Win.h"
+#include "MapRecovery.h"
 
 namespace bc {
 
@@ -178,6 +180,17 @@ void GameSetup::open(bool inStarCraft) {
 }
 
 void GameSetup::chooseMap(std::shared_ptr<GameChoice> c) {
+  if (maps_.empty()) {
+    // Installs made from the CDs have the maps inside StarCraft.mpq and
+    // BroodWar.mpq, without names. Get them out once, then look again.
+    ctx_.say("SETUP_RECOVERING_MAPS");
+    const std::string logPath = joinPath(scDir_, "BlindCraft-maps.log");
+    std::ofstream logFile(pathFromUtf8(logPath), std::ios::binary | std::ios::trunc);
+    const int found = recoverMapsInGameFolder(scDir_, [&logFile](const std::string& line) { logFile << line << "\n"; });
+    logFile.close();
+    maps_ = findMaps(scDir_);
+    if (found > 0) ctx_.say("SETUP_MAPS_RECOVERED", {arg(found)});
+  }
   if (maps_.empty()) {
     ctx_.audio.error();
     ctx_.say("SETUP_NO_MAPS", {joinPath(scDir_, "maps")});

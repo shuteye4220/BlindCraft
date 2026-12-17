@@ -7,6 +7,7 @@
 #include <set>
 #include <system_error>
 
+#include "../core/ChkInfo.h"
 #include "../core/IsoImage.h"
 #include "../platform/Download.h"
 #include "../platform/Launcher.h"
@@ -14,6 +15,8 @@
 #include "../platform/Trust.h"
 #include "../platform/Win.h"
 #include "../platform/Wine.h"
+#include "GameSetup.h"
+#include "MapRecovery.h"
 
 namespace bc {
 
@@ -204,6 +207,12 @@ std::string Installer::run() {
   if (copyDiscs) {
     if (!installDisc(Disc::StarCraft, dir)) return {};
     if (!installDisc(Disc::BroodWar, dir)) return {};
+  }
+  // Resumed installs from older builds didn't get the maps out yet.
+  if (findMaps(dir).empty()) {
+    ctx_.say("INSTALL_LOOKING_FOR_MAPS");
+    const int n = recoverMapsInGameFolder(dir, [this](const std::string& line) { log(line); });
+    if (n) ctx_.announce("INSTALL_MAPS", {arg(n)});
   }
   writeRegistry(dir);
   if (starCraftVersion(dir).rfind("1.16.1", 0) == 0) {
@@ -492,6 +501,9 @@ bool Installer::extractFrom(const std::string& archive, Disc kind, const std::st
     if (rel.find("..") != std::string::npos || rel.find(':') != std::string::npos) continue;
     if (mpq.extract(n, joinPath(dir, rel), nullptr)) ++maps;
   }
+  if (!mpq.unnamed().empty()) ctx_.say("INSTALL_LOOKING_FOR_MAPS");
+  maps += recoverMaps(mpq, joinPath(joinPath(dir, "maps"), kind == Disc::BroodWar ? "BroodWar" : "StarCraft"),
+                      [this](const std::string& line) { log(line); });
   if (maps) ctx_.announce("INSTALL_MAPS", {arg(maps)});
   if (missingRequired) {
     ctx_.audio.error();

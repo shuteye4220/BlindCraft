@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "core/ChkInfo.h"
 #include "core/CmdLine.h"
 #include "core/Config.h"
 #include "core/Direction.h"
@@ -260,6 +261,53 @@ static void testIso() {
   CHECK(looksLikeDiscImage("StarCraft.ISO") && looksLikeDiscImage("bw.bin") && !looksLikeDiscImage("x.exe"));
 }
 
+static std::string chkSection(const char* tag, const std::string& body) {
+  std::string s(tag, 4);
+  const uint32_t n = static_cast<uint32_t>(body.size());
+  for (int i = 0; i < 4; ++i) s.push_back(static_cast<char>((n >> (8 * i)) & 0xFF));
+  return s + body;
+}
+
+static void testChk() {
+  // STR: 2 strings. Offsets are from the start of the section.
+  std::string str;
+  str += std::string("\x02\x00", 2);           // count = 2
+  str += std::string("\x06\x00", 2);           // string 1 at 6
+  str += std::string("\x17\x00", 2);           // string 2 at 23
+  str += std::string("\x03Lost Temple\x04\x00", 14);  // colour codes around the name
+  str += std::string(3, 'x');                  // padding up to offset 23
+  str += std::string("A description\0", 14);
+  const std::string sprp = std::string("\x01\x00\x02\x00", 4);  // name = 1, description = 2
+  std::string ownr(12, '\x00');
+  ownr[0] = 6; ownr[1] = 6; ownr[2] = 5; ownr[3] = 6; ownr[4] = 6;  // 4 humans, 1 computer
+  const std::string ver = std::string("\xCD\x00", 2);  // 205 = Brood War
+  const std::string chk = chkSection("VER ", ver) + chkSection("OWNR", ownr) + chkSection("SPRP", sprp) +
+                          chkSection("STR ", str) + chkSection("UNIT", std::string(36, '\x00'));
+  ChkInfo info = parseChk(chk);
+  CHECK(info.valid);
+  CHECK_EQ(info.name, std::string("Lost Temple"));
+  CHECK_EQ(info.players, 4);
+  CHECK(info.broodWar());
+  CHECK_EQ(mapFileName(info, "Map 1"), std::string("(4)Lost Temple.scx"));
+
+  // StarCraft version, bad characters, no players.
+  ChkInfo sc;
+  sc.valid = true;
+  sc.version = 59;
+  sc.name = "Odd: <name>?";
+  CHECK_EQ(mapFileName(sc, "Map 2"), std::string("Odd- -name--.scm"));
+  sc.name = "";
+  CHECK_EQ(mapFileName(sc, "Map 2"), std::string("Map 2.scm"));
+
+  // Truncated or garbage data must not crash or read out of bounds.
+  CHECK(!parseChk("").valid);
+  CHECK(!parseChk("STR \xff\xff\xff\x7f").valid);
+  const std::string cut = chk.substr(0, chk.size() / 2);
+  parseChk(cut);
+  std::string badStr = chkSection("SPRP", std::string("\x09\x00", 2)) + chkSection("STR ", std::string("\x01\x00\xff\x7f", 4));
+  CHECK(parseChk(badStr).name.empty());
+}
+
 int main() {
   testText();
   testLang();
@@ -270,6 +318,7 @@ int main() {
   testCmdLine();
   testSonify();
   testIso();
+  testChk();
   std::printf("%d checks, %d failures\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;
 }
