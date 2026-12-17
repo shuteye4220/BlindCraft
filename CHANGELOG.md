@@ -2,6 +2,23 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.5
+
+- **Game settings are saved reliably.** BlindCraft now edits `bwapi.ini`
+  itself instead of through Windows' old ini functions, which fail silently
+  (for example when the `bwapi-data` folder is missing or the file is
+  read-only).
+  - It creates the folder if needed and clears a read-only flag.
+  - It writes through a temporary file, so a crash can't leave half a
+    settings file.
+  - It always sets `shared_memory = ON`, which BlindCraft needs.
+  - If saving still fails, you hear the file and the reason, and the same
+    goes into `BlindCraft.log`. A successful save is logged too.
+- **Map names BWAPI can open.** BWAPI reads the map's path in the old
+  Windows code page, so recovered maps now get plain-ASCII file names
+  (accents become plain letters). Maps whose paths BWAPI couldn't open are
+  left out of the map list.
+
 ## v0.1.0-alpha.4
 
 - **Multiplayer maps from the CDs.** The CD archives keep their maps without

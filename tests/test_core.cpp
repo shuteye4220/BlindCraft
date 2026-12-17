@@ -15,6 +15,7 @@
 #include "core/Config.h"
 #include "core/Direction.h"
 #include "core/EventBatcher.h"
+#include "core/IniFile.h"
 #include "core/IsoImage.h"
 #include "core/Lang.h"
 #include "core/Names.h"
@@ -298,6 +299,8 @@ static void testChk() {
   CHECK_EQ(mapFileName(sc, "Map 2"), std::string("Odd- -name--.scm"));
   sc.name = "";
   CHECK_EQ(mapFileName(sc, "Map 2"), std::string("Map 2.scm"));
+  sc.name = "Caf\xC3\xA9 \xE6\x98\x9F Map";  // "Café 星 Map": accents kept plain, others dropped
+  CHECK_EQ(mapFileName(sc, "Map 2"), std::string("Cafe  Map.scm"));
 
   // Truncated or garbage data must not crash or read out of bounds.
   CHECK(!parseChk("").valid);
@@ -306,6 +309,32 @@ static void testChk() {
   parseChk(cut);
   std::string badStr = chkSection("SPRP", std::string("\x09\x00", 2)) + chkSection("STR ", std::string("\x01\x00\xff\x7f", 4));
   CHECK(parseChk(badStr).name.empty());
+}
+
+static void testIni() {
+  const std::string ini =
+      "; BWAPI settings\r\n[ai]\r\nai = x.dll\r\n\r\n[Auto_Menu]\r\n; comment\r\nauto_menu = OFF\r\nMAP = old.scm\r\n"
+      "\r\n[config]\r\nshared_memory = OFF\r\n";
+  const std::string out = iniSet(ini, "auto_menu", {{"auto_menu", "SINGLE_PLAYER"}, {"map", "maps\\a b.scx"}, {"race", "Zerg"}});
+  CHECK_EQ(iniGet(out, "auto_menu", "auto_menu"), std::string("SINGLE_PLAYER"));
+  CHECK_EQ(iniGet(out, "AUTO_MENU", "map"), std::string("maps\\a b.scx"));
+  CHECK_EQ(iniGet(out, "auto_menu", "race"), std::string("Zerg"));
+  CHECK_EQ(iniGet(out, "ai", "ai"), std::string("x.dll"));
+  CHECK_EQ(iniGet(out, "config", "shared_memory"), std::string("OFF"));
+  CHECK(out.find("; comment\r\n") != std::string::npos);  // comments and CRLF kept
+  CHECK(out.find("MAP = maps") != std::string::npos);      // key keeps its own spelling
+  CHECK(out.find("race = Zerg\r\n\r\n[config]") != std::string::npos);  // new key at the section's end
+  CHECK(out.find("\n\n") == out.find("\r\n\r\n") + 1 || out.find("\n\n") == std::string::npos);
+  // Missing section is appended; a file that didn't exist starts empty.
+  const std::string fresh = iniSet("", "config", {{"shared_memory", "ON"}});
+  CHECK_EQ(iniGet(fresh, "config", "shared_memory"), std::string("ON"));
+  CHECK_EQ(fresh, std::string("[config]\nshared_memory = ON\n"));
+  const std::string both = iniSet(out, "config", {{"shared_memory", "ON"}});
+  CHECK_EQ(iniGet(both, "config", "shared_memory"), std::string("ON"));
+  CHECK_EQ(iniGet(both, "auto_menu", "race"), std::string("Zerg"));
+  CHECK_EQ(iniGet(both, "nope", "x", "def"), std::string("def"));
+  // Setting an existing value again changes nothing else.
+  CHECK_EQ(iniSet(both, "config", {{"shared_memory", "ON"}}), both);
 }
 
 int main() {
@@ -319,6 +348,7 @@ int main() {
   testSonify();
   testIso();
   testChk();
+  testIni();
   std::printf("%d checks, %d failures\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;
 }

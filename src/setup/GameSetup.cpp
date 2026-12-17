@@ -5,8 +5,10 @@
 #include <cctype>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <system_error>
 
+#include "../core/IniFile.h"
 #include "../platform/Win.h"
 #include "MapRecovery.h"
 
@@ -76,7 +78,10 @@ std::vector<MapEntry> findMaps(const std::string& scDir) {
     m.name = stem.empty() ? file : stem;
     const fs::path parent = p.parent_path().lexically_relative(mapsDir);
     m.folder = parent.empty() || parent == "." ? "maps" : pathToUtf8(parent);
-    if (!safeIniValue(m.relPath)) continue;
+    // BWAPI reads the map path with ANSI functions: ASCII paths only.
+    if (!safeIniValue(m.relPath) ||
+        !std::all_of(m.relPath.begin(), m.relPath.end(), [](char ch) { return static_cast<unsigned char>(ch) < 0x80; }))
+      continue;
     out.push_back(std::move(m));
     if (out.size() >= kMaxMaps) break;
   }
@@ -359,7 +364,7 @@ void GameSetup::finish(const GameChoice& c) {
   remember(c);
   if (!writeBwapiIni(c)) {
     ctx_.audio.error();
-    ctx_.say("SETUP_WRITE_FAILED");
+    ctx_.say("SETUP_WRITE_FAILED", {joinPath(joinPath(scDir_, "bwapi-data"), "bwapi.ini"), lastWriteError_});
     return;
   }
   menus_.clear();
@@ -367,51 +372,91 @@ void GameSetup::finish(const GameChoice& c) {
 }
 
 bool GameSetup::writeBwapiIni(const GameChoice& c) const {
-  const std::wstring ini = widen(joinPath(joinPath(scDir_, "bwapi-data"), "bwapi.ini"));
-  auto put = [&](const char* key, const std::string& value) {
-    if (!safeIniValue(value)) return false;
-    return WritePrivateProfileStringW(L"auto_menu", widen(key).c_str(), widen(value).c_str(), ini.c_str()) != 0;
+  lastWriteError_.clear();
+  const std::string dataDir = joinPath(scDir_, "bwapi-data");
+  const std::string path = joinPath(dataDir, "bwapi.ini");
+  auto fail = [&](const std::string& why) {
+    lastWriteError_ = why;
+    appendLog("Could not write " + path + ": " + why);
+    return false;
   };
-  bool ok = true;
+  std::error_code ec;
+  fs::create_directories(pathFromUtf8(dataDir), ec);
+  if (ec) return fail(ec.message());
+
   std::string player = ctx_.config.getString("player_name", "FIRST");
   if (player.empty() || player.size() > 24 || !safeIniValue(player)) player = "FIRST";
+  IniValues v;
   switch (c.mode) {
     case GameChoice::Mode::Manual:
-      ok &= put("auto_menu", "OFF");
+      v = {{"auto_menu", "OFF"}};
       break;
     case GameChoice::Mode::Custom:
-      ok &= put("auto_menu", "SINGLE_PLAYER");
-      ok &= put("map", c.map);
-      ok &= put("game", "");
-      ok &= put("enemy_count", std::to_string(c.enemies));
-      ok &= put("enemy_race", c.enemyRace);
-      for (int i = 1; i <= 7; ++i) ok &= put(("enemy_race_" + std::to_string(i)).c_str(), "Default");
+      v = {{"auto_menu", "SINGLE_PLAYER"}, {"map", c.map}, {"game", ""},
+           {"enemy_count", std::to_string(c.enemies)}, {"enemy_race", c.enemyRace}};
+      for (int i = 1; i <= 7; ++i) v.push_back({"enemy_race_" + std::to_string(i), "Default"});
       break;
     case GameChoice::Mode::Host:
-      ok &= put("auto_menu", "LAN");
-      ok &= put("map", c.map);
-      ok &= put("game", "");
-      ok &= put("wait_for_min_players", std::to_string(c.minPlayers));
-      ok &= put("wait_for_max_players", "8");
-      ok &= put("wait_for_time", "60000");
+      v = {{"auto_menu", "LAN"}, {"map", c.map}, {"game", ""}, {"wait_for_min_players", std::to_string(c.minPlayers)},
+           {"wait_for_max_players", "8"}, {"wait_for_time", "60000"}};
       break;
     case GameChoice::Mode::Join:
-      ok &= put("auto_menu", "LAN");
-      ok &= put("map", "");  // blank map = join
-      ok &= put("game", "JOIN_FIRST");
+      v = {{"auto_menu", "LAN"}, {"map", ""}, {"game", "JOIN_FIRST"}};  // blank map = join
       break;
   }
   if (c.mode != GameChoice::Mode::Manual) {
-    ok &= put("race", c.race);
-    ok &= put("game_type", c.gameType);
-    ok &= put("game_type_extra", c.gameTypeExtra);
-    ok &= put("character_name", player);
-    ok &= put("lan_mode", "Local Area Network (UDP)");
-    ok &= put("mapiteration", "RANDOM");
-    ok &= put("save_replay", "maps\\replays\\BlindCraft\\$Y $b $d\\%MAP%_$H$M$S.rep");
+    v.push_back({"race", c.race});
+    v.push_back({"game_type", c.gameType});
+    v.push_back({"game_type_extra", c.gameTypeExtra});
+    v.push_back({"character_name", player});
+    v.push_back({"lan_mode", "Local Area Network (UDP)"});
+    v.push_back({"mapiteration", "RANDOM"});
+    v.push_back({"save_replay", "maps\\replays\\BlindCraft\\$Y $b $d\\%MAP%_$H$M$S.rep"});
   }
-  ok &= put("auto_restart", c.autoRestart ? "ON" : "OFF");
-  return ok;
+  v.push_back({"auto_restart", c.autoRestart ? "ON" : "OFF"});
+  for (const auto& kv : v)
+    if (!safeIniValue(kv.second)) return fail("the value for " + kv.first + " can't go in an ini file: " + kv.second);
+
+  // Read what is there, change only our keys, and write it back through a
+  // temporary file so a crash can't leave half a settings file.
+  std::string text;
+  {
+    std::ifstream in(pathFromUtf8(path), std::ios::binary);
+    if (in) {
+      text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+      if (text.size() > 1024 * 1024) return fail("bwapi.ini is unexpectedly large");
+    }
+  }
+  text = iniSet(text, "auto_menu", v);
+  // BlindCraft can only talk to BWAPI through shared memory.
+  text = iniSet(text, "config", {{"shared_memory", "ON"}});
+  const std::string tmp = path + ".tmp";
+  {
+    std::ofstream out(pathFromUtf8(tmp), std::ios::binary | std::ios::trunc);
+    if (!out) return fail("can't create " + tmp);
+    out.write(text.data(), static_cast<std::streamsize>(text.size()));
+    if (!out) return fail("writing " + tmp + " failed (disk full?)");
+  }
+  const std::wstring wTmp = widen(tmp), wPath = widen(path);
+  if (!MoveFileExW(wTmp.c_str(), wPath.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    DWORD err = GetLastError();
+    // Files copied from a CD or a zip can be read-only.
+    if (err == ERROR_ACCESS_DENIED && SetFileAttributesW(wPath.c_str(), FILE_ATTRIBUTE_NORMAL) &&
+        MoveFileExW(wTmp.c_str(), wPath.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+      err = ERROR_SUCCESS;
+    }
+    if (err != ERROR_SUCCESS) {
+      DeleteFileW(wTmp.c_str());
+      return fail(winErrorText(err));
+    }
+  }
+  appendLog("Wrote game settings to " + path + " (auto_menu = " + v.front().second + ", map = " + c.map + ")");
+  return true;
+}
+
+void GameSetup::appendLog(const std::string& line) const {
+  std::ofstream f(pathFromUtf8(joinPath(exeDir(), "BlindCraft.log")), std::ios::binary | std::ios::app);
+  f << line << "\n";
 }
 
 } // namespace bc

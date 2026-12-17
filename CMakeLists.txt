@@ -26,6 +26,7 @@ add_library(blindcraft_core STATIC
   src/core/Config.cpp
   src/core/Direction.cpp
   src/core/EventBatcher.cpp
+  src/core/IniFile.cpp
   src/core/IsoImage.cpp
   src/core/Lang.cpp
   src/core/Names.cpp

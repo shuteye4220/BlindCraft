@@ -76,11 +76,13 @@ class GameSetup {
   void finish(const GameChoice& c);
   void remember(const GameChoice& c);
   std::string raceLabel(const std::string& race) const;
+  void appendLog(const std::string& line) const;
 
   Context& ctx_;
   std::string scDir_;
   MenuStack menus_;
   std::vector<MapEntry> maps_;
+  mutable std::string lastWriteError_;
 };
 
 } // namespace bc

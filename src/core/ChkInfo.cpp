@@ -71,10 +71,21 @@ ChkInfo parseChk(const std::string& d) {
 
 std::string mapFileName(const ChkInfo& info, const std::string& fallbackName) {
   std::string name = info.name.empty() ? fallbackName : info.name;
+  // ASCII only: BWAPI reads the map path from bwapi.ini with the old ANSI
+  // functions, so other characters wouldn't survive the trip.
   std::string clean;
-  for (char c : name) {
-    const unsigned char u = static_cast<unsigned char>(c);
-    if (u < 0x20 || std::strchr("\\/:*?\"<>|", c)) clean.push_back('-');
+  const std::u16string wide = utf8ToUtf16(name);
+  for (char16_t ch : wide) {
+    if (ch >= 0x80) {
+      // Common accented letters to their plain form, the rest dropped.
+      static const char16_t from[] = u"\u00e0\u00e1\u00e2\u00e4\u00e8\u00e9\u00ea\u00eb\u00ec\u00ed\u00ee\u00ef\u00f2\u00f3\u00f4\u00f6\u00f9\u00fa\u00fb\u00fc\u00e7\u00f1";
+      static const char to[] = "aaaaeeeeiiiioooouuuucn";
+      for (size_t i = 0; from[i]; ++i)
+        if (ch == from[i]) clean.push_back(to[i]);
+      continue;
+    }
+    const char c = static_cast<char>(ch);
+    if (ch < 0x20 || std::strchr("\\/:*?\"<>|", c)) clean.push_back('-');
     else clean.push_back(c);
   }
   clean = trim(clean);
