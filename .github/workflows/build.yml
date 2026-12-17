@@ -39,6 +39,20 @@ jobs:
           Copy-Item data/bwapi.ini "$out/bwapi-data/bwapi.ini"
           Copy-Item README.md, LICENSE, THIRD_PARTY.md $out
           Copy-Item docs/*.md "$out/docs"
+      - name: Add BWAPI.dll from the official BWAPI 4.4.0 release (optional)
+        continue-on-error: true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view v4.4.0 -R bwapi/bwapi --json assets --jq '.assets[].name'
+          gh release download v4.4.0 -R bwapi/bwapi -D bwapi-release
+          New-Item -ItemType Directory -Force bwapi-unpacked | Out-Null
+          Get-ChildItem bwapi-release | ForEach-Object { & 7z x $_.FullName "-obwapi-unpacked/$($_.BaseName)" -y | Out-Null }
+          $dll = Get-ChildItem bwapi-unpacked -Recurse -Filter BWAPI.dll | Where-Object { $_.FullName -match 'bwapi-data' } | Select-Object -First 1
+          if (-not $dll) { throw "BWAPI.dll not found in the release assets" }
+          Write-Host "Using $($dll.FullName)"
+          Copy-Item $dll.FullName package/BlindCraft/bwapi-data/BWAPI.dll
       - name: Add NVDA controller client (optional)
         continue-on-error: true
         shell: pwsh

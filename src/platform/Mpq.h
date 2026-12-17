@@ -1,0 +1,39 @@
+// BlindCraft - reading Blizzard MPQ archives (the CDs' INSTALL.EXE).
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace bc {
+
+class MpqArchive {
+ public:
+  MpqArchive() = default;
+  ~MpqArchive() { close(); }
+  MpqArchive(const MpqArchive&) = delete;
+  MpqArchive& operator=(const MpqArchive&) = delete;
+
+  // Opens read-only. `path` is UTF-8.
+  bool open(const std::string& path);
+  void close();
+  bool isOpen() const { return handle_ != nullptr; }
+
+  bool has(const std::string& name) const;
+  // Names from the archive's internal (listfile) plus any of `extraNames`
+  // that exist. Old archives may have no listfile, so callers pass the
+  // names they expect.
+  std::vector<std::string> list(const std::vector<std::string>& extraNames) const;
+  int64_t size(const std::string& name) const;
+  // Extracts to `destPath` (UTF-8), writing a .part file first. `progress`
+  // gets bytes done; return false from it to cancel.
+  bool extract(const std::string& name, const std::string& destPath,
+               const std::function<bool(int64_t done, int64_t total)>& progress) const;
+
+ private:
+  void* handle_ = nullptr;
+};
+
+} // namespace bc

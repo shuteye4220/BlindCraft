@@ -6,6 +6,7 @@
 #pragma once
 
 #include <deque>
+#include <string>
 
 #include "KeyboardHook.h"
 
@@ -16,6 +17,10 @@ class ConsoleInput {
   ConsoleInput();
   // Waits up to `timeoutMs` for a key press. Returns false on timeout.
   bool poll(KeyEvent& out, unsigned timeoutMs);
+  // Reads one typed line (UTF-8) with normal console editing, so the
+  // screen reader echoes characters as usual. Returns false on Escape-only
+  // or empty input.
+  bool readLine(std::string& out);
 
  private:
   HANDLE in_ = nullptr;

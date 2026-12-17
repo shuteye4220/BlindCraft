@@ -1,0 +1,63 @@
+// BlindCraft - accessible install of StarCraft + Brood War from the CDs.
+// SPDX-License-Identifier: MIT
+//
+// Blizzard's setup program draws its own buttons, so screen readers can't
+// use it. It isn't needed: since patch 1.15.2 StarCraft runs from a folder
+// holding a handful of files from the CDs' INSTALL.EXE archives, plus the
+// INSTALL.EXE files themselves renamed to StarCraft.mpq and BroodWar.mpq.
+// This assistant does exactly that, then runs Blizzard's own 1.16.1 patch
+// and stops anything the patcher starts before it can update the game past
+// 1.16.1. Everything is spoken; nothing needs the mouse.
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include "../game/Context.h"
+#include "../game/Menu.h"
+#include "../platform/ConsoleInput.h"
+
+namespace bc {
+
+class Installer {
+ public:
+  Installer(Context& ctx, ConsoleInput& in);
+  // Runs the whole assistant. Returns the StarCraft folder on success, ""
+  // if the player cancelled or it failed.
+  std::string run();
+
+ private:
+  enum class Disc { None, StarCraft, BroodWar };
+  struct DiscInfo {
+    Disc kind = Disc::None;
+    std::string root;     // folder holding the archive, e.g. "D:\"
+    std::string archive;  // full path of INSTALL.EXE (or "... Archive")
+  };
+
+  // Blocking menu: returns the chosen index, or -1 for Escape.
+  int ask(const std::string& title, const std::vector<std::string>& options, int initial = 0);
+  bool askLine(const std::string& prompt, std::string& out);
+
+  std::string chooseFolder();
+  bool installDisc(Disc kind, const std::string& dir);
+  DiscInfo findDisc(Disc wanted) const;
+  DiscInfo identify(const std::string& root) const;
+  bool extractFrom(const DiscInfo& disc, const std::string& dir);
+  bool copyArchive(const DiscInfo& disc, const std::string& dir);
+  void writeRegistry(const std::string& dir);
+  bool patch(const std::string& dir);
+  std::string findPatch(const std::string& dir) const;
+  bool downloadPatch(const std::string& dir, std::string& path);
+  bool runPatcher(const std::string& patchPath, const std::string& dir);
+  void speakDialogs(const std::vector<DWORD>& pids);
+  bool installBwapi(const std::string& dir);
+  void log(const std::string& line);
+
+  Context& ctx_;
+  ConsoleInput& in_;
+  MenuStack menus_;
+  std::string logPath_;
+  std::vector<std::string> spokenDialogs_;
+};
+
+} // namespace bc

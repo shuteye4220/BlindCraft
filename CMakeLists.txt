@@ -82,6 +82,18 @@ if(NOT miniaudio_POPULATED)
   FetchContent_Populate(miniaudio)
 endif()
 
+# StormLib reads the CDs' INSTALL.EXE archives for the install assistant.
+set(STORM_SKIP_INSTALL ON CACHE BOOL "" FORCE)
+set(STORM_USE_BUNDLED_LIBRARIES ON CACHE BOOL "" FORCE)
+set(STORM_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(STORM_UNICODE ON CACHE BOOL "" FORCE)
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(stormlib
+  GIT_REPOSITORY https://github.com/ladislav-zezula/StormLib.git
+  GIT_TAG v9.40
+  GIT_SHALLOW TRUE)
+FetchContent_MakeAvailable(stormlib)
+
 set(BW ${bwapi_SOURCE_DIR}/bwapi)
 # BWAPILIB includes a generated svnrev.h; BWAPI's own build makes it with a
 # VBScript. We only need the constant.
@@ -129,14 +141,22 @@ add_executable(BlindCraft
   src/platform/ConsoleInput.cpp
   src/platform/KeyboardHook.cpp
   src/platform/Launcher.cpp
+  src/platform/Mpq.cpp
+  src/platform/Trust.cpp
   src/platform/Win.cpp
   src/platform/Wine.cpp
   src/setup/GameSetup.cpp
+  src/setup/Installer.cpp
   src/speech/Speech.cpp)
 target_include_directories(BlindCraft PRIVATE src ${miniaudio_SOURCE_DIR})
-target_link_libraries(BlindCraft PRIVATE blindcraft_core bwapi_client ole32 version)
+target_link_libraries(BlindCraft PRIVATE blindcraft_core bwapi_client storm
+  ole32 version urlmon wintrust crypt32)
 target_compile_definitions(BlindCraft PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0601
   BLINDCRAFT_VERSION="${PROJECT_VERSION}")
+if(MSVC)
+  # StormLib is built with STORM_UNICODE there; Mpq.cpp must agree.
+  target_compile_definitions(BlindCraft PRIVATE BC_STORM_UNICODE)
+endif()
 if(MSVC)
   target_compile_options(BlindCraft PRIVATE /W4 /utf-8 /permissive- /EHsc)
   target_link_options(BlindCraft PRIVATE /DYNAMICBASE /NXCOMPAT)

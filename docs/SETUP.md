@@ -6,19 +6,57 @@ don't work: BWAPI only supports 1.16.1.
 
 ## 1. StarCraft 1.16.1
 
-1. Install StarCraft, then Brood War, from the CDs. Your CD keys are asked
-   for during installation.
+### The easy way: BlindCraft's install assistant
+
+Blizzard's own setup program can't be used with a screen reader, so
+BlindCraft has its own spoken install assistant. Unzip BlindCraft anywhere
+and run `BlindCraft.exe`. If StarCraft isn't installed, it offers to install
+it. You can also start it yourself with `BlindCraft.exe --install`.
+
+It walks you through these steps:
+
+1. **Folder.** Choose where StarCraft goes: `C:\Games\StarCraft`, one in
+   your user folder, or one you type. Only English letters work, because
+   StarCraft 1.16.1 can't open other paths.
+2. **StarCraft disc.** Insert it (a mounted disc image works too). The
+   assistant copies the game files out of the disc's `INSTALL.EXE`, plus the
+   maps, then copies `INSTALL.EXE` itself as `StarCraft.mpq`.
+3. **Brood War disc.** The same, ending with `BroodWar.mpq`.
+4. **Patch to 1.16.1.** It looks for `SC-1161.exe` or `BW-1161.exe` in your
+   Downloads folder. If neither is there, it offers to download Blizzard's
+   original patch from the Internet Archive. It checks that the patch is
+   signed by Blizzard before running it, and reads the patch's windows aloud.
+   Anything the patch starts afterwards (StarCraft, BNUpdate) is closed at
+   once, so the game can't update past 1.16.1. The version is then checked.
+5. **BWAPI.** It copies `BWAPI.dll` and `bwapi.ini` from BlindCraft's
+   `bwapi-data` folder into the game, and remembers the game folder.
+
+Then the game setup menu opens and you can play.
+
+Everything the assistant does is written to `BlindCraft-install.log` in the
+game folder. If it says files are missing from a disc, please send that log
+to the project, because disc editions differ.
+
+The assistant doesn't ask for your CD keys, because single-player games don't
+need them. Keep them handy anyway: if StarCraft asks for one (for example for
+LAN play), please report it so the assistant can handle that step too.
+
+### Doing it by hand
+
+1. Install StarCraft, then Brood War, from the CDs.
 2. Copy `INSTALL.EXE` from the Brood War CD into the StarCraft folder and
    rename it `BroodWar.mpq`. Do the same with the StarCraft CD's
-   `INSTALL.EXE`, renamed `StarCraft.mpq`. The game then runs without the
-   CDs.
-3. Install the Brood War 1.16.1 patch (`BW-1161.exe`). **Disconnect from the
-   internet first**, so the patcher can't "update" you past 1.16.1.
+   `INSTALL.EXE`, renamed `StarCraft.mpq`.
+3. Install the 1.16.1 patch (`SC-1161.exe` or `BW-1161.exe`). **Disconnect
+   from the internet first**, so it can't update you past 1.16.1.
 
 Under Wine on Linux, the Lutris script "StarCraft: Brood War Classic" does
-all three steps.
+the same.
 
 ## 2. BWAPI.dll
+
+The Windows package from GitHub Actions already includes `BWAPI.dll`, and
+the install assistant puts it in place. If yours doesn't have it:
 
 BlindCraft talks to the game through BWAPI 4.4.0. Install BWAPI 4.4.0 from
 its [release page](https://github.com/bwapi/bwapi/releases/tag/v4.4.0). Then

@@ -13,6 +13,8 @@
 //   --no-launch   never start StarCraft; wait for one started elsewhere
 //                 (e.g. Chaoslauncher)
 //   --setup       show the game setup menu even if StarCraft is running
+//   --install     install StarCraft + Brood War from the CDs (also offered
+//                 automatically when StarCraft can't be found)
 #include <BWAPI.h>
 #include <BWAPI/Client.h>
 
@@ -27,6 +29,7 @@
 #include "platform/Launcher.h"
 #include "platform/Wine.h"
 #include "setup/GameSetup.h"
+#include "setup/Installer.h"
 
 using namespace bc;
 
@@ -35,6 +38,7 @@ namespace {
 struct Options {
   bool noLaunch = false;
   bool forceSetup = false;
+  bool install = false;
 };
 
 Options parseArgs(int argc, char** argv) {
@@ -43,6 +47,7 @@ Options parseArgs(int argc, char** argv) {
     const std::string a = argv[i];
     if (a == "--no-launch") o.noLaunch = true;
     else if (a == "--setup") o.forceSetup = true;
+    else if (a == "--install") o.install = true;
   }
   return o;
 }
@@ -116,11 +121,37 @@ int run(int argc, char** argv) {
   if (isWine()) ctx.announce("RUNNING_UNDER_WINE", {wineVersion()});
 
   ConsoleInput console;
-  const std::string scDir = findStarCraftDir(ctx.config.getString("starcraft_path", ""));
-  if (scDir.empty()) {
-    ctx.say("ERR_NO_STARCRAFT_DIR");
-    waitForAnyKey(console);
-    return 1;
+  std::string scDir = findStarCraftDir(ctx.config.getString("starcraft_path", ""));
+  if (opt.install || scDir.empty()) {
+    if (!opt.install) {
+      // No StarCraft found: offer the install assistant instead of giving up.
+      bool chose = false, install = false;
+      MenuStack menu(ctx);
+      Menu m;
+      m.title = ctx.t("NO_STARCRAFT_TITLE");
+      m.pages.push_back({m.title,
+                         {{ctx.t("NO_STARCRAFT_INSTALL"), [&] { chose = install = true; }},
+                          {ctx.t("NO_STARCRAFT_EXIT"), [&] { chose = true; }}}});
+      menu.onCloseLast = [&] { chose = true; };
+      menu.reset(std::move(m));
+      while (!chose) {
+        KeyEvent k;
+        if (console.poll(k, 100)) menu.key(k);
+      }
+      if (!install) {
+        ctx.say("ERR_NO_STARCRAFT_DIR");
+        waitForAnyKey(console);
+        return 1;
+      }
+    }
+    Installer installer(ctx, console);
+    const std::string installed = installer.run();
+    if (installed.empty()) {
+      ctx.say("PROGRAM_SHUTDOWN");
+      waitForAnyKey(console);
+      return 1;
+    }
+    scDir = installed;
   }
   const std::string version = starCraftVersion(scDir);
   if (!version.empty() && version.rfind("1.16.1", 0) != 0) ctx.announce("WRONG_VERSION", {version});

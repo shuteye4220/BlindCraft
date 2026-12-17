@@ -3,6 +3,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "Win.h"
 
@@ -36,5 +37,12 @@ LaunchResult launchWithBwapi(const std::string& scDir);
 // process): asks its window to close, then ends it if it doesn't within
 // `waitMs`. Used only between matches, to restart with new game settings.
 void closeOwnStarCraft(HANDLE process, DWORD waitMs = 5000);
+
+// Ends running programs named `exeName` (e.g. L"StarCraft.exe") whose file
+// lives inside `dir`. Used by the install assistant to stop what Blizzard's
+// patcher starts afterwards. Returns how many were ended.
+int endProgramsInFolder(const std::string& dir, const wchar_t* exeName);
+// Process ids of running programs whose file lives inside `dir`.
+std::vector<DWORD> programsInFolder(const std::string& dir);
 
 } // namespace bc

@@ -42,4 +42,23 @@ bool ConsoleInput::poll(KeyEvent& out, unsigned timeoutMs) {
   return true;
 }
 
+bool ConsoleInput::readLine(std::string& out) {
+  out.clear();
+  pending_.clear();
+  if (!in_ || in_ == INVALID_HANDLE_VALUE) return false;
+  DWORD mode = 0;
+  GetConsoleMode(in_, &mode);
+  FlushConsoleInputBuffer(in_);
+  SetConsoleMode(in_, mode | ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT | ENABLE_PROCESSED_INPUT);
+  wchar_t buf[1024];
+  DWORD n = 0;
+  const BOOL ok = ReadConsoleW(in_, buf, 1023, &n, nullptr);
+  SetConsoleMode(in_, mode);
+  if (!ok) return false;
+  std::wstring line(buf, n);
+  while (!line.empty() && (line.back() == L'\n' || line.back() == L'\r')) line.pop_back();
+  out = narrow(line);
+  return !out.empty();
+}
+
 } // namespace bc

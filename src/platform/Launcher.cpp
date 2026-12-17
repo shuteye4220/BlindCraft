@@ -176,4 +176,58 @@ void closeOwnStarCraft(HANDLE process, DWORD waitMs) {
   WaitForSingleObject(process, 3000);
 }
 
+namespace {
+std::wstring lowerW(std::wstring s) {
+  CharLowerBuffW(&s[0], static_cast<DWORD>(s.size()));
+  return s;
+}
+
+std::wstring imagePath(DWORD pid) {
+  HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+  if (!p) return {};
+  wchar_t buf[MAX_PATH * 2];
+  DWORD n = MAX_PATH * 2;
+  std::wstring out;
+  if (QueryFullProcessImageNameW(p, 0, buf, &n)) out.assign(buf, n);
+  CloseHandle(p);
+  return out;
+}
+
+template <class Fn>
+void forEachProcessIn(const std::string& dir, Fn fn) {
+  std::wstring prefix = lowerW(widen(dir));
+  if (prefix.empty()) return;
+  if (prefix.back() != L'\\') prefix.push_back(L'\\');
+  HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (snap == INVALID_HANDLE_VALUE) return;
+  PROCESSENTRY32W pe{};
+  pe.dwSize = sizeof(pe);
+  for (BOOL ok = Process32FirstW(snap, &pe); ok; ok = Process32NextW(snap, &pe)) {
+    const std::wstring path = lowerW(imagePath(pe.th32ProcessID));
+    if (path.size() > prefix.size() && path.compare(0, prefix.size(), prefix) == 0)
+      fn(pe.th32ProcessID, pe.szExeFile);
+  }
+  CloseHandle(snap);
+}
+}  // namespace
+
+int endProgramsInFolder(const std::string& dir, const wchar_t* exeName) {
+  int n = 0;
+  forEachProcessIn(dir, [&](DWORD pid, const wchar_t* name) {
+    if (lstrcmpiW(name, exeName) != 0) return;
+    HANDLE p = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, pid);
+    if (!p) return;
+    if (TerminateProcess(p, 0)) ++n;
+    WaitForSingleObject(p, 3000);
+    CloseHandle(p);
+  });
+  return n;
+}
+
+std::vector<DWORD> programsInFolder(const std::string& dir) {
+  std::vector<DWORD> out;
+  forEachProcessIn(dir, [&](DWORD pid, const wchar_t*) { out.push_back(pid); });
+  return out;
+}
+
 } // namespace bc

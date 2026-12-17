@@ -10,6 +10,10 @@ Bug reports from real games are very welcome.
 
 ## What it does
 
+- **Install from your CDs without Blizzard's setup program.** A spoken
+  install assistant copies the game off the StarCraft and Brood War discs,
+  runs Blizzard's 1.16.1 patch (checking its signature), stops it from
+  updating further, and puts BWAPI in place.
 - **Game setup without StarCraft's menus.** Pick a custom game against the
   computer, or host or join a LAN game. Choose the map from your `maps`
   folder, your race, your opponents and the game type. BWAPI then clicks
