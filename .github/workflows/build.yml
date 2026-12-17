@@ -1,0 +1,55 @@
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run core tests
+        run: |
+          cmake -S . -B build-tests -DBLINDCRAFT_TESTS_ONLY=ON
+          cmake --build build-tests
+          ctest --test-dir build-tests --output-on-failure
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure (32-bit)
+        run: cmake -S . -B build -A Win32
+      - name: Build
+        run: cmake --build build --config Release
+      - name: Core tests
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Assemble package
+        shell: pwsh
+        run: |
+          $out = "package/BlindCraft"
+          New-Item -ItemType Directory -Force "$out/bwapi-data", "$out/docs" | Out-Null
+          Copy-Item build/Release/BlindCraft.exe $out
+          Copy-Item -Recurse build/Release/lang $out
+          Copy-Item data/bwapi.ini "$out/bwapi-data/bwapi.ini"
+          Copy-Item README.md, LICENSE, THIRD_PARTY.md $out
+          Copy-Item docs/*.md "$out/docs"
+      - name: Add NVDA controller client (optional)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $v = "2024.4.2"
+          Invoke-WebRequest "https://download.nvaccess.org/releases/$v/nvda_${v}_controllerClient.zip" -OutFile cc.zip
+          Expand-Archive cc.zip cc
+          $dll = Get-ChildItem cc -Recurse -Filter nvdaControllerClient.dll | Where-Object { $_.FullName -match 'x86' } | Select-Object -First 1
+          if (-not $dll) { $dll = Get-ChildItem cc -Recurse -Filter nvdaControllerClient32.dll | Select-Object -First 1 }
+          Copy-Item $dll.FullName package/BlindCraft/nvdaControllerClient.dll
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BlindCraft-windows-x86
+          path: package

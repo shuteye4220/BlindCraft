@@ -1,0 +1,249 @@
+// SPDX-License-Identifier: MIT
+#include "Audio.h"
+
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <mutex>
+#include <vector>
+
+#define MINIAUDIO_IMPLEMENTATION
+#define MA_NO_DECODING
+#define MA_NO_ENCODING
+#define MA_NO_GENERATION
+#define MA_NO_RESOURCE_MANAGER
+#define MA_NO_NODE_GRAPH
+#define MA_NO_ENGINE
+#include "miniaudio.h"
+
+namespace bc {
+
+namespace {
+constexpr uint32_t kRate = 44100;
+constexpr size_t kMaxVoices = 32;
+constexpr double kTwoPi = 6.283185307179586;
+
+enum class Wave : uint8_t { Sine, Triangle, Square, Noise };
+
+struct Voice {
+  Wave wave = Wave::Sine;
+  double phase = 0, freq = 440, freqEnd = 440;
+  uint32_t delay = 0, length = 0, pos = 0;
+  float gain = 0.3f, left = 0.7f, right = 0.7f;
+  bool active = false;
+};
+
+double hzOf(double midi) { return 440.0 * std::pow(2.0, (midi - 69.0) / 12.0); }
+}  // namespace
+
+struct Audio::Impl {
+  ma_device device{};
+  bool running = false;
+  std::atomic<float> volume{0.6f};
+  std::mutex pendingMutex;
+  std::vector<Voice> pending;  // filled by the game thread
+  Voice voices[kMaxVoices];    // owned by the audio thread
+  uint32_t noise = 0x12345678u;
+
+  float noiseSample() {
+    noise ^= noise << 13;
+    noise ^= noise >> 17;
+    noise ^= noise << 5;
+    return static_cast<float>(noise & 0xFFFF) / 32768.0f - 1.0f;
+  }
+
+  void render(float* out, ma_uint32 frames) {
+    {
+      // Never block the audio thread: if the game thread holds the lock,
+      // new sounds simply start on the next buffer (a few ms later).
+      std::unique_lock<std::mutex> lock(pendingMutex, std::try_to_lock);
+      if (lock.owns_lock() && !pending.empty()) {
+        for (const Voice& v : pending) {
+          for (auto& slot : voices) {
+            if (!slot.active) {
+              slot = v;
+              slot.active = true;
+              break;
+            }
+          }
+        }
+        pending.clear();
+      }
+    }
+    const float vol = volume.load();
+    for (ma_uint32 i = 0; i < frames; ++i) {
+      float l = 0, r = 0;
+      for (auto& v : voices) {
+        if (!v.active) continue;
+        if (v.delay) {
+          --v.delay;
+          continue;
+        }
+        const double t = static_cast<double>(v.pos) / v.length;
+        const double f = v.freq + (v.freqEnd - v.freq) * t;
+        float s;
+        switch (v.wave) {
+          case Wave::Sine: s = static_cast<float>(std::sin(v.phase)); break;
+          case Wave::Triangle: {
+            double p = v.phase / kTwoPi;
+            s = static_cast<float>(4.0 * std::fabs(p - std::floor(p + 0.5)) - 1.0);
+            break;
+          }
+          case Wave::Square: s = std::sin(v.phase) >= 0 ? 0.6f : -0.6f; break;
+          default: s = noiseSample(); break;
+        }
+        v.phase += kTwoPi * f / kRate;
+        if (v.phase > kTwoPi) v.phase -= kTwoPi;
+        // 4 ms attack, release over the last 30% of the sound.
+        const uint32_t attack = kRate / 250;
+        float env = v.pos < attack ? static_cast<float>(v.pos) / attack : 1.0f;
+        const double rel = 0.7;
+        if (t > rel) env *= static_cast<float>((1.0 - t) / (1.0 - rel));
+        s *= env * v.gain;
+        l += s * v.left;
+        r += s * v.right;
+        if (++v.pos >= v.length) v.active = false;
+      }
+      l *= vol;
+      r *= vol;
+      // Soft clip so stacked alerts never crack.
+      out[2 * i] = l / (1.0f + std::fabs(l));
+      out[2 * i + 1] = r / (1.0f + std::fabs(r));
+    }
+  }
+
+  static void callback(ma_device* dev, void* out, const void*, ma_uint32 frames) {
+    static_cast<Impl*>(dev->pUserData)->render(static_cast<float*>(out), frames);
+  }
+
+  void add(Wave w, double hz, double hzEnd, int ms, float pan, float gain, int delayMs) {
+    if (!running) return;
+    Voice v;
+    v.wave = w;
+    v.freq = hz;
+    v.freqEnd = hzEnd;
+    v.length = static_cast<uint32_t>(kRate * ms / 1000);
+    if (v.length == 0) v.length = 1;
+    v.delay = static_cast<uint32_t>(kRate * (delayMs < 0 ? 0 : delayMs) / 1000);
+    v.gain = gain;
+    if (pan < -1) pan = -1;
+    if (pan > 1) pan = 1;
+    // Constant-power pan.
+    const double a = (pan + 1.0) * 0.25 * 3.14159265358979;
+    v.left = static_cast<float>(std::cos(a));
+    v.right = static_cast<float>(std::sin(a));
+    std::lock_guard<std::mutex> lock(pendingMutex);
+    if (pending.size() < kMaxVoices) pending.push_back(v);
+  }
+};
+
+Audio::Audio() : impl_(std::make_unique<Impl>()) {}
+Audio::~Audio() { shutdown(); }
+
+bool Audio::start(float volume) {
+  if (impl_->running) return true;
+  impl_->volume.store(volume);
+  ma_device_config cfg = ma_device_config_init(ma_device_type_playback);
+  cfg.playback.format = ma_format_f32;
+  cfg.playback.channels = 2;
+  cfg.sampleRate = kRate;
+  cfg.periodSizeInMilliseconds = 10;  // low latency for cursor feedback
+  cfg.dataCallback = &Impl::callback;
+  cfg.pUserData = impl_.get();
+  if (ma_device_init(nullptr, &cfg, &impl_->device) != MA_SUCCESS) return false;
+  if (ma_device_start(&impl_->device) != MA_SUCCESS) {
+    ma_device_uninit(&impl_->device);
+    return false;
+  }
+  impl_->running = true;
+  return true;
+}
+
+void Audio::shutdown() {
+  if (!impl_ || !impl_->running) return;
+  ma_device_uninit(&impl_->device);
+  impl_->running = false;
+}
+
+void Audio::setVolume(float v) {
+  if (v < 0) v = 0;
+  if (v > 1) v = 1;
+  impl_->volume.store(v);
+}
+float Audio::volume() const { return impl_->volume.load(); }
+
+void Audio::cursorStep(Terrain t, double hz, float pan) {
+  if (!enabled_) return;
+  switch (t) {
+    case Terrain::Low: impl_->add(Wave::Sine, hz, hz, 70, pan, 0.35f, 0); break;
+    case Terrain::High: impl_->add(Wave::Triangle, hz, hz, 70, pan, 0.40f, 0); break;
+    case Terrain::Unwalkable: impl_->add(Wave::Noise, 0, 0, 45, pan, 0.18f, 0); break;
+    case Terrain::Unexplored: impl_->add(Wave::Sine, hz, hz, 50, pan, 0.10f, 0); break;
+  }
+}
+
+void Audio::objectHere(ObjectKind k, float pan) {
+  if (!enabled_) return;
+  switch (k) {
+    case ObjectKind::Own:
+      impl_->add(Wave::Sine, hzOf(76), hzOf(76), 60, pan, 0.30f, 75);
+      impl_->add(Wave::Sine, hzOf(81), hzOf(81), 80, pan, 0.30f, 135);
+      break;
+    case ObjectKind::Ally:
+      impl_->add(Wave::Sine, hzOf(79), hzOf(79), 90, pan, 0.30f, 75);
+      break;
+    case ObjectKind::Enemy:
+      impl_->add(Wave::Square, hzOf(69), hzOf(69), 60, pan, 0.22f, 75);
+      impl_->add(Wave::Square, hzOf(64), hzOf(64), 90, pan, 0.22f, 135);
+      break;
+    case ObjectKind::Resource:
+      impl_->add(Wave::Triangle, hzOf(84), hzOf(84), 120, pan, 0.25f, 75);
+      break;
+    case ObjectKind::Neutral:
+      impl_->add(Wave::Triangle, hzOf(60), hzOf(60), 80, pan, 0.2f, 75);
+      break;
+  }
+}
+
+void Audio::edge(float pan) {
+  if (enabled_) impl_->add(Wave::Noise, 0, 0, 90, pan, 0.35f, 0);
+}
+
+void Audio::alert(float pan) {
+  if (!enabled_) return;
+  for (int i = 0; i < 3; ++i) {
+    impl_->add(Wave::Square, 880, 880, 90, pan, 0.25f, i * 200);
+    impl_->add(Wave::Square, 660, 660, 90, pan, 0.25f, i * 200 + 100);
+  }
+}
+
+void Audio::complete() {
+  if (!enabled_) return;
+  impl_->add(Wave::Sine, hzOf(72), hzOf(72), 90, 0, 0.25f, 0);
+  impl_->add(Wave::Sine, hzOf(76), hzOf(76), 90, 0, 0.25f, 90);
+  impl_->add(Wave::Sine, hzOf(79), hzOf(79), 140, 0, 0.25f, 180);
+}
+
+void Audio::error() {
+  if (enabled_) impl_->add(Wave::Square, 150, 120, 160, 0, 0.3f, 0);
+}
+void Audio::menuMove() {
+  if (enabled_) impl_->add(Wave::Sine, 1400, 1400, 18, 0, 0.12f, 0);
+}
+void Audio::menuWrap() {
+  if (enabled_) impl_->add(Wave::Triangle, 700, 500, 70, 0, 0.25f, 0);
+}
+void Audio::modeChange() {
+  if (enabled_) impl_->add(Wave::Sine, 600, 900, 90, 0, 0.22f, 0);
+}
+void Audio::select() {
+  if (enabled_) impl_->add(Wave::Sine, 1000, 1300, 40, 0, 0.22f, 0);
+}
+void Audio::deselect() {
+  if (enabled_) impl_->add(Wave::Sine, 1300, 1000, 40, 0, 0.22f, 0);
+}
+void Audio::commandOk() {
+  if (enabled_) impl_->add(Wave::Triangle, hzOf(79), hzOf(84), 60, 0, 0.2f, 0);
+}
+
+} // namespace bc

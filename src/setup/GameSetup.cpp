@@ -1,0 +1,387 @@
+// SPDX-License-Identifier: MIT
+#include "GameSetup.h"
+
+#include <algorithm>
+#include <cctype>
+#include <filesystem>
+#include <system_error>
+
+#include "../platform/Win.h"
+
+namespace bc {
+
+namespace fs = std::filesystem;
+
+namespace {
+constexpr size_t kMaxMaps = 5000;
+constexpr int kMaxDepth = 6;
+
+std::string lowerExt(const fs::path& p) { return toLower(pathToUtf8(p.extension())); }
+
+// bwapi.ini is read with the ANSI API and parsed line by line, so values
+// must be one line and must not start or end with spaces or quotes.
+bool safeIniValue(const std::string& v) {
+  if (v.size() > 250) return false;
+  for (unsigned char c : v)
+    if (c < 0x20 || c == 0x7F) return false;
+  return v.empty() || (v.front() != ' ' && v.back() != ' ' && v.front() != '"');
+}
+
+const char* kRaces[] = {"Terran", "Protoss", "Zerg", "Random"};
+}  // namespace
+
+int playersFromFileName(const std::string& fileName) {
+  if (fileName.size() < 3 || fileName[0] != '(' || !std::isdigit(static_cast<unsigned char>(fileName[1])) ||
+      fileName[2] != ')')
+    return 0;
+  const int n = fileName[1] - '0';
+  return n >= 1 && n <= 8 ? n : 0;
+}
+
+std::vector<MapEntry> findMaps(const std::string& scDir) {
+  std::vector<MapEntry> out;
+  std::error_code ec;
+  const fs::path root = pathFromUtf8(scDir);
+  const fs::path mapsDir = root / "maps";
+  fs::recursive_directory_iterator it(mapsDir, fs::directory_options::skip_permission_denied, ec), end;
+  for (; !ec && it != end; it.increment(ec)) {
+    if (it.depth() > kMaxDepth) {
+      it.disable_recursion_pending();
+      continue;
+    }
+    const fs::path& p = it->path();
+    if (it->is_directory(ec)) {
+      if (toLower(pathToUtf8(p.filename())) == "replays") it.disable_recursion_pending();
+      continue;
+    }
+    const std::string ext = lowerExt(p);
+    if (ext != ".scm" && ext != ".scx") continue;
+    MapEntry m;
+    m.relPath = pathToUtf8(p.lexically_relative(root).make_preferred());
+    std::replace(m.relPath.begin(), m.relPath.end(), '/', '\\');
+    const std::string file = pathToUtf8(p.filename());
+    m.players = playersFromFileName(file);
+    std::string stem = pathToUtf8(p.stem());
+    if (m.players) stem = trim(stem.substr(3));
+    m.name = stem.empty() ? file : stem;
+    const fs::path parent = p.parent_path().lexically_relative(mapsDir);
+    m.folder = parent.empty() || parent == "." ? "maps" : pathToUtf8(parent);
+    if (!safeIniValue(m.relPath)) continue;
+    out.push_back(std::move(m));
+    if (out.size() >= kMaxMaps) break;
+  }
+  std::sort(out.begin(), out.end(), [](const MapEntry& a, const MapEntry& b) {
+    if (a.folder != b.folder) return toLower(a.folder) < toLower(b.folder);
+    return toLower(a.name) < toLower(b.name);
+  });
+  return out;
+}
+
+GameSetup::GameSetup(Context& ctx, std::string scDir)
+    : ctx_(ctx), scDir_(std::move(scDir)), menus_(ctx) {
+  menus_.onCloseLast = [this] {
+    if (onCancel) onCancel();
+  };
+}
+
+std::string GameSetup::raceLabel(const std::string& race) const {
+  return ctx_.tr.trOr("race." + race, race);
+}
+
+GameChoice GameSetup::lastChoice() const {
+  const Config& cfg = ctx_.config;
+  GameChoice c;
+  const std::string mode = cfg.getString("setup_mode", "");
+  c.mode = mode == "host" ? GameChoice::Mode::Host
+           : mode == "join" ? GameChoice::Mode::Join
+           : mode == "manual" ? GameChoice::Mode::Manual
+                              : GameChoice::Mode::Custom;
+  c.map = cfg.getString("setup_map", "");
+  c.mapLabel = cfg.getString("setup_map_label", c.map);
+  c.race = cfg.getString("setup_race", "Random");
+  c.enemies = cfg.getInt("setup_enemies", 1, 1, 7);
+  c.enemyRace = cfg.getString("setup_enemy_race", "Random");
+  c.gameType = cfg.getString("setup_game_type", "MELEE");
+  c.gameTypeExtra = cfg.getString("setup_game_type_extra", "");
+  c.minPlayers = cfg.getInt("setup_min_players", 2, 2, 8);
+  c.autoRestart = cfg.getBool("setup_auto_restart", false);
+  return c;
+}
+
+void GameSetup::remember(const GameChoice& c) {
+  Config& cfg = ctx_.config;
+  const char* mode = c.mode == GameChoice::Mode::Host   ? "host"
+                     : c.mode == GameChoice::Mode::Join ? "join"
+                     : c.mode == GameChoice::Mode::Manual ? "manual"
+                                                          : "custom";
+  cfg.set("setup_mode", mode);
+  cfg.set("setup_map", c.map);
+  cfg.set("setup_map_label", c.mapLabel);
+  cfg.set("setup_race", c.race);
+  cfg.setInt("setup_enemies", c.enemies);
+  cfg.set("setup_enemy_race", c.enemyRace);
+  cfg.set("setup_game_type", c.gameType);
+  cfg.set("setup_game_type_extra", c.gameTypeExtra);
+  cfg.setInt("setup_min_players", c.minPlayers);
+  cfg.setBool("setup_auto_restart", c.autoRestart);
+  ctx_.saveConfig();
+}
+
+std::string GameSetup::describe(const GameChoice& c) const {
+  switch (c.mode) {
+    case GameChoice::Mode::Custom:
+      return ctx_.t("SETUP_DESC_CUSTOM", {c.mapLabel, raceLabel(c.race), arg(c.enemies), raceLabel(c.enemyRace),
+                                          ctx_.t("GAMETYPE_" + c.gameType)});
+    case GameChoice::Mode::Host:
+      return ctx_.t("SETUP_DESC_HOST", {c.mapLabel, raceLabel(c.race), arg(c.minPlayers)});
+    case GameChoice::Mode::Join:
+      return ctx_.t("SETUP_DESC_JOIN", {raceLabel(c.race)});
+    case GameChoice::Mode::Manual: break;
+  }
+  return ctx_.t("SETUP_MANUAL");
+}
+
+void GameSetup::open(bool inStarCraft) {
+  maps_ = findMaps(scDir_);
+  Menu m;
+  m.title = ctx_.t(inStarCraft ? "SETUP_TITLE_RESTART" : "SETUP_TITLE");
+  MenuPage page{m.title, {}};
+  const GameChoice last = lastChoice();
+  if (!ctx_.config.getString("setup_mode", "").empty()) {
+    page.items.push_back({ctx_.t("SETUP_AGAIN", {describe(last)}), [this, last] { finish(last); }});
+  }
+  auto start = [this](GameChoice::Mode mode) {
+    auto c = std::make_shared<GameChoice>(lastChoice());
+    c->mode = mode;
+    if (mode == GameChoice::Mode::Join) chooseRace(c);
+    else chooseMap(c);
+  };
+  page.items.push_back({ctx_.t("SETUP_CUSTOM"), [start] { start(GameChoice::Mode::Custom); }});
+  page.items.push_back({ctx_.t("SETUP_HOST"), [start] { start(GameChoice::Mode::Host); }});
+  page.items.push_back({ctx_.t("SETUP_JOIN"), [start] { start(GameChoice::Mode::Join); }});
+  page.items.push_back({ctx_.t("SETUP_MANUAL"), [this] {
+    GameChoice c = lastChoice();
+    c.mode = GameChoice::Mode::Manual;
+    finish(c);
+  }});
+  m.pages.push_back(std::move(page));
+  menus_.reset(std::move(m));
+}
+
+void GameSetup::chooseMap(std::shared_ptr<GameChoice> c) {
+  if (maps_.empty()) {
+    ctx_.audio.error();
+    ctx_.say("SETUP_NO_MAPS", {joinPath(scDir_, "maps")});
+    return;
+  }
+  Menu m;
+  m.title = ctx_.t("SETUP_CHOOSE_MAP");
+  // One page per folder, each starting with "random map from this folder".
+  for (size_t i = 0; i < maps_.size();) {
+    const std::string folder = maps_[i].folder;
+    MenuPage page{folder, {}};
+    const std::string dir = maps_[i].relPath.substr(0, maps_[i].relPath.find_last_of('\\') + 1);
+    page.items.push_back({ctx_.t("SETUP_RANDOM_MAP"), [this, c, dir, folder] {
+      c->map = dir + "*.sc?";
+      c->mapLabel = ctx_.t("SETUP_RANDOM_FROM", {folder});
+      chooseRace(c);
+    }});
+    for (; i < maps_.size() && maps_[i].folder == folder; ++i) {
+      const MapEntry e = maps_[i];
+      std::string label = e.name;
+      if (e.players) label += ", " + ctx_.t("SETUP_PLAYERS", {arg(e.players)});
+      page.items.push_back({label, [this, c, e] {
+        c->map = e.relPath;
+        c->mapLabel = e.name;
+        if (e.players >= 2 && c->enemies > e.players - 1) c->enemies = e.players - 1;
+        if (e.players >= 2 && c->minPlayers > e.players) c->minPlayers = e.players;
+        chooseRace(c);
+      }});
+    }
+    m.pages.push_back(std::move(page));
+  }
+  // Start on the folder of the last map played.
+  for (size_t p = 0; p < m.pages.size(); ++p)
+    for (size_t i = 0; i < m.pages[p].items.size(); ++i)
+      if (m.pages[p].items[i].label.rfind(c->mapLabel, 0) == 0 && !c->mapLabel.empty()) {
+        m.page = p;
+        m.item = i;
+      }
+  menus_.push(std::move(m));
+}
+
+void GameSetup::chooseRace(std::shared_ptr<GameChoice> c) {
+  Menu m;
+  m.title = ctx_.t("SETUP_CHOOSE_RACE");
+  MenuPage page{m.title, {}};
+  for (const char* r : kRaces) {
+    const std::string race = r;
+    page.items.push_back({raceLabel(race), [this, c, race] {
+      c->race = race;
+      if (c->mode == GameChoice::Mode::Custom) chooseEnemies(c);
+      else if (c->mode == GameChoice::Mode::Host) chooseGameType(c);
+      else confirm(c);
+    }});
+    if (race == c->race) m.item = page.items.size() - 1;
+  }
+  m.pages.push_back(std::move(page));
+  menus_.push(std::move(m));
+}
+
+void GameSetup::chooseEnemies(std::shared_ptr<GameChoice> c) {
+  int maxEnemies = 7;
+  for (const auto& e : maps_)
+    if (e.relPath == c->map && e.players >= 2) maxEnemies = e.players - 1;
+  Menu m;
+  m.title = ctx_.t("SETUP_CHOOSE_ENEMIES");
+  MenuPage page{m.title, {}};
+  for (int n = 1; n <= maxEnemies; ++n) {
+    page.items.push_back({ctx_.t("SETUP_ENEMY_COUNT", {arg(n)}), [this, c, n] {
+      c->enemies = n;
+      chooseEnemyRace(c);
+    }});
+    if (n == c->enemies) m.item = page.items.size() - 1;
+  }
+  m.pages.push_back(std::move(page));
+  menus_.push(std::move(m));
+}
+
+void GameSetup::chooseEnemyRace(std::shared_ptr<GameChoice> c) {
+  Menu m;
+  m.title = ctx_.t("SETUP_CHOOSE_ENEMY_RACE");
+  MenuPage page{m.title, {}};
+  for (const char* r : kRaces) {
+    const std::string race = r;
+    page.items.push_back({raceLabel(race), [this, c, race] {
+      c->enemyRace = race;
+      chooseGameType(c);
+    }});
+    if (race == c->enemyRace) m.item = page.items.size() - 1;
+  }
+  m.pages.push_back(std::move(page));
+  menus_.push(std::move(m));
+}
+
+void GameSetup::chooseGameType(std::shared_ptr<GameChoice> c) {
+  static const char* types[] = {"MELEE", "FREE_FOR_ALL", "ONE_ON_ONE", "USE_MAP_SETTINGS",
+                                "TOP_VS_BOTTOM", "TEAM_MELEE"};
+  Menu m;
+  m.title = ctx_.t("SETUP_CHOOSE_GAME_TYPE");
+  MenuPage page{m.title, {}};
+  for (const char* t : types) {
+    const std::string type = t;
+    page.items.push_back({ctx_.t("GAMETYPE_" + type), [this, c, type] {
+      c->gameType = type;
+      // Team games need the team split StarCraft shows below the type.
+      if (type == "TOP_VS_BOTTOM") c->gameTypeExtra = "1 vs " + std::to_string(std::max(1, c->enemies));
+      else if (type == "TEAM_MELEE") c->gameTypeExtra = "2";
+      else c->gameTypeExtra.clear();
+      if (c->mode == GameChoice::Mode::Host) choosePlayers(c);
+      else confirm(c);
+    }});
+    if (type == c->gameType) m.item = page.items.size() - 1;
+  }
+  m.pages.push_back(std::move(page));
+  menus_.push(std::move(m));
+}
+
+void GameSetup::choosePlayers(std::shared_ptr<GameChoice> c) {
+  int maxPlayers = 8;
+  for (const auto& e : maps_)
+    if (e.relPath == c->map && e.players >= 2) maxPlayers = e.players;
+  Menu m;
+  m.title = ctx_.t("SETUP_CHOOSE_PLAYERS");
+  MenuPage page{m.title, {}};
+  for (int n = 2; n <= maxPlayers; ++n) {
+    page.items.push_back({ctx_.t("SETUP_WAIT_PLAYERS", {arg(n)}), [this, c, n] {
+      c->minPlayers = n;
+      confirm(c);
+    }});
+    if (n == c->minPlayers) m.item = page.items.size() - 1;
+  }
+  m.pages.push_back(std::move(page));
+  menus_.push(std::move(m));
+}
+
+void GameSetup::confirm(std::shared_ptr<GameChoice> c, bool onToggle) {
+  Menu m;
+  m.title = ctx_.t("SETUP_CONFIRM");
+  MenuPage page{m.title, {}};
+  page.items.push_back({ctx_.t("SETUP_START", {describe(*c)}), [this, c] { finish(*c); }});
+  page.items.push_back({c->autoRestart ? ctx_.t("SETUP_AUTO_RESTART_ON") : ctx_.t("SETUP_AUTO_RESTART_OFF"),
+                        [this, c] {
+                          c->autoRestart = !c->autoRestart;
+                          menus_.pop();
+                          confirm(c, true);
+                        },
+                        true});
+  m.pages.push_back(std::move(page));
+  if (onToggle) {
+    m.item = 1;
+    menus_.pushQuiet(std::move(m));
+    menus_.speak(false);
+    return;
+  }
+  menus_.push(std::move(m));
+}
+
+void GameSetup::finish(const GameChoice& c) {
+  remember(c);
+  if (!writeBwapiIni(c)) {
+    ctx_.audio.error();
+    ctx_.say("SETUP_WRITE_FAILED");
+    return;
+  }
+  menus_.clear();
+  if (onStart) onStart(c);
+}
+
+bool GameSetup::writeBwapiIni(const GameChoice& c) const {
+  const std::wstring ini = widen(joinPath(joinPath(scDir_, "bwapi-data"), "bwapi.ini"));
+  auto put = [&](const char* key, const std::string& value) {
+    if (!safeIniValue(value)) return false;
+    return WritePrivateProfileStringW(L"auto_menu", widen(key).c_str(), widen(value).c_str(), ini.c_str()) != 0;
+  };
+  bool ok = true;
+  std::string player = ctx_.config.getString("player_name", "FIRST");
+  if (player.empty() || player.size() > 24 || !safeIniValue(player)) player = "FIRST";
+  switch (c.mode) {
+    case GameChoice::Mode::Manual:
+      ok &= put("auto_menu", "OFF");
+      break;
+    case GameChoice::Mode::Custom:
+      ok &= put("auto_menu", "SINGLE_PLAYER");
+      ok &= put("map", c.map);
+      ok &= put("game", "");
+      ok &= put("enemy_count", std::to_string(c.enemies));
+      ok &= put("enemy_race", c.enemyRace);
+      for (int i = 1; i <= 7; ++i) ok &= put(("enemy_race_" + std::to_string(i)).c_str(), "Default");
+      break;
+    case GameChoice::Mode::Host:
+      ok &= put("auto_menu", "LAN");
+      ok &= put("map", c.map);
+      ok &= put("game", "");
+      ok &= put("wait_for_min_players", std::to_string(c.minPlayers));
+      ok &= put("wait_for_max_players", "8");
+      ok &= put("wait_for_time", "60000");
+      break;
+    case GameChoice::Mode::Join:
+      ok &= put("auto_menu", "LAN");
+      ok &= put("map", "");  // blank map = join
+      ok &= put("game", "JOIN_FIRST");
+      break;
+  }
+  if (c.mode != GameChoice::Mode::Manual) {
+    ok &= put("race", c.race);
+    ok &= put("game_type", c.gameType);
+    ok &= put("game_type_extra", c.gameTypeExtra);
+    ok &= put("character_name", player);
+    ok &= put("lan_mode", "Local Area Network (UDP)");
+    ok &= put("mapiteration", "RANDOM");
+    ok &= put("save_replay", "maps\\replays\\BlindCraft\\$Y $b $d\\%MAP%_$H$M$S.rep");
+  }
+  ok &= put("auto_restart", c.autoRestart ? "ON" : "OFF");
+  return ok;
+}
+
+} // namespace bc

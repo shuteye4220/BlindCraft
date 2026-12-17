@@ -1,0 +1,265 @@
+// BlindCraft - a screen-reader and audio layer for StarCraft: Brood War 1.16.1.
+// SPDX-License-Identifier: MIT
+//
+// BlindCraft runs as its own program next to StarCraft and talks to it
+// through BWAPI's client interface (shared memory), like the original
+// Starcraft Access beta did. Flow:
+//   1. load settings, start speech, sound and the keyboard hook
+//   2. if StarCraft isn't running: game setup menu, then start StarCraft
+//      with BWAPI injected
+//   3. connect, then per frame: forward BWAPI events and keys to Session
+//
+// Command line:
+//   --no-launch   never start StarCraft; wait for one started elsewhere
+//                 (e.g. Chaoslauncher)
+//   --setup       show the game setup menu even if StarCraft is running
+#include <BWAPI.h>
+#include <BWAPI/Client.h>
+
+#include <cstdio>
+#include <exception>
+#include <memory>
+#include <string>
+
+#include "game/Context.h"
+#include "game/Session.h"
+#include "platform/ConsoleInput.h"
+#include "platform/Launcher.h"
+#include "platform/Wine.h"
+#include "setup/GameSetup.h"
+
+using namespace bc;
+
+namespace {
+
+struct Options {
+  bool noLaunch = false;
+  bool forceSetup = false;
+};
+
+Options parseArgs(int argc, char** argv) {
+  Options o;
+  for (int i = 1; i < argc; ++i) {
+    const std::string a = argv[i];
+    if (a == "--no-launch") o.noLaunch = true;
+    else if (a == "--setup") o.forceSetup = true;
+  }
+  return o;
+}
+
+uint64_t nowMs() { return GetTickCount64(); }
+
+void waitForAnyKey(ConsoleInput& in) {
+  KeyEvent k;
+  for (int i = 0; i < 600 && !in.poll(k, 100); ++i) {
+  }
+}
+
+// Runs the setup menu in the console until the player starts or quits.
+// Returns false if they quit.
+bool runConsoleSetup(GameSetup& setup, ConsoleInput& in, GameChoice& choice) {
+  bool done = false, started = false;
+  setup.onStart = [&](const GameChoice& c) {
+    choice = c;
+    started = true;
+    done = true;
+  };
+  setup.onCancel = [&] { done = true; };
+  setup.open(false);
+  while (!done && setup.isOpen()) {
+    KeyEvent k;
+    if (in.poll(k, 100)) setup.key(k);
+  }
+  return started;
+}
+
+bool connect(Context& ctx, ConsoleInput& in, HANDLE ownProcess) {
+  ctx.say("WAITING_FOR_STARCRAFT");
+  const uint64_t start = nowMs();
+  uint64_t lastHint = start;
+  while (!BWAPI::BWAPIClient.connect()) {
+    if (ownProcess && WaitForSingleObject(ownProcess, 0) == WAIT_OBJECT_0) {
+      ctx.say("STARCRAFT_EXITED");
+      return false;
+    }
+    if (nowMs() - lastHint > 20000) {
+      lastHint = nowMs();
+      ctx.announce("STILL_WAITING");
+    }
+    KeyEvent k;
+    if (in.poll(k, 500) && k.vk == VK_ESCAPE) return false;
+  }
+  ctx.say("CONNECTED");
+  return true;
+}
+
+}  // namespace
+
+int run(int argc, char** argv) {
+  const Options opt = parseArgs(argc, argv);
+  Context ctx;
+  const std::string base = exeDir();
+  ctx.configPath = joinPath(base, "blindcraft.ini");
+  ctx.langDir = joinPath(base, "lang");
+  ctx.config.load(ctx.configPath);
+
+  if (!ctx.loadLanguage(ctx.config.getString("language", "en"))) ctx.loadLanguage("en");
+  const std::string echo = toLower(ctx.config.getString("console_echo", "auto"));
+  ctx.speech.setEcho(echo == "on" || echo == "1" ? Speech::Echo::On
+                     : echo == "off" || echo == "0" ? Speech::Echo::Off
+                                                     : Speech::Echo::Auto);
+  ctx.speech.setBraille(ctx.config.getBool("braille", true));
+  ctx.speech.start(ctx.config.getString("speech", "auto"));
+  ctx.audio.setEnabled(ctx.config.getBool("sounds", true));
+  ctx.audio.start(ctx.config.getFloat("volume", 0.6f, 0.0f, 1.0f));
+  ctx.say("PROGRAM_START", {ctx.speech.currentLabel()});
+  if (isWine()) ctx.announce("RUNNING_UNDER_WINE", {wineVersion()});
+
+  ConsoleInput console;
+  const std::string scDir = findStarCraftDir(ctx.config.getString("starcraft_path", ""));
+  if (scDir.empty()) {
+    ctx.say("ERR_NO_STARCRAFT_DIR");
+    waitForAnyKey(console);
+    return 1;
+  }
+  const std::string version = starCraftVersion(scDir);
+  if (!version.empty() && version.rfind("1.16.1", 0) != 0) ctx.announce("WRONG_VERSION", {version});
+
+  if (!ctx.keys.start()) ctx.announce("ERR_KEYBOARD_HOOK");
+
+  GameSetup setup(ctx, scDir);
+  HANDLE ownProcess = nullptr;
+
+  auto launch = [&]() -> bool {
+    ctx.say("LAUNCHING");
+    LaunchResult r = launchWithBwapi(scDir);
+    if (!r.ok) {
+      ctx.say(r.errorKey, {r.errorDetail});
+      return false;
+    }
+    if (ownProcess) CloseHandle(ownProcess);
+    ownProcess = r.process;
+    return true;
+  };
+
+  if (!isStarCraftRunning() && !opt.noLaunch) {
+    GameChoice choice;
+    if (!runConsoleSetup(setup, console, choice)) {
+      ctx.say("PROGRAM_SHUTDOWN");
+      Sleep(800);
+      return 0;
+    }
+    if (!launch()) {
+      waitForAnyKey(console);
+      return 1;
+    }
+  } else if (opt.forceSetup) {
+    GameChoice choice;
+    runConsoleSetup(setup, console, choice);
+    ctx.announce("SETUP_SAVED_RESTART");
+  }
+
+  if (!connect(ctx, console, ownProcess)) {
+    waitForAnyKey(console);
+    return 1;
+  }
+
+  // Setup reopened with F9 at StarCraft's menus (between matches).
+  bool restartRequested = false;
+  setup.onStart = [&](const GameChoice&) {
+    ctx.keys.setCaptureAll(false);
+    if (ownProcess) {
+      restartRequested = true;
+    } else {
+      ctx.say("SETUP_SAVED_RESTART");
+    }
+  };
+  setup.onCancel = [&] {
+    ctx.keys.setCaptureAll(false);
+    ctx.say("SETUP_CLOSED");
+  };
+
+  std::unique_ptr<Session> session;
+  bool wasInGame = false;
+  uint64_t lastWindowCheck = 0;
+  for (;;) {
+    BWAPI::BWAPIClient.update();
+    ctx.nowMs = nowMs();
+    if (!BWAPI::BWAPIClient.isConnected()) {
+      session.reset();
+      ctx.keys.setInGame(false);
+      if (ownProcess && WaitForSingleObject(ownProcess, 0) == WAIT_OBJECT_0) {
+        ctx.say("STARCRAFT_EXITED");
+        break;
+      }
+      ctx.say("CONNECTION_LOST");
+      if (!connect(ctx, console, ownProcess)) break;
+      continue;
+    }
+    if (ctx.nowMs - lastWindowCheck > 1000) {
+      lastWindowCheck = ctx.nowMs;
+      ctx.keys.setGameWindow(findStarCraftWindow());
+    }
+
+    const bool inGame = BWAPI::Broodwar->isInGame();
+    if (inGame && !session) {
+      session = std::make_unique<Session>(ctx);
+      bool sawStart = false;
+      for (const auto& e : BWAPI::Broodwar->getEvents())
+        if (e.getType() == BWAPI::EventType::MatchStart) sawStart = true;
+      // Joined mid-match (BlindCraft restarted): there is no start event.
+      if (!sawStart) session->onStart();
+    }
+    if (session) {
+      for (const auto& e : BWAPI::Broodwar->getEvents()) session->onEvent(e);
+    }
+    if (!inGame && wasInGame) {
+      session.reset();
+      ctx.say("BACK_AT_MENUS");
+    }
+    wasInGame = inGame;
+    ctx.keys.setInGame(inGame && !setup.isOpen());
+
+    KeyEvent k;
+    while (ctx.keys.poll(k)) {
+      if (setup.isOpen()) {
+        setup.key(k);
+      } else if (session) {
+        session->onKey(k);
+      } else if (k.vk == VK_F9) {
+        ctx.keys.setCaptureAll(true);
+        setup.open(true);
+      }
+    }
+    if (session) session->onFrame();
+
+    if (restartRequested) {
+      restartRequested = false;
+      ctx.say("RESTARTING_STARCRAFT");
+      BWAPI::BWAPIClient.disconnect();
+      closeOwnStarCraft(ownProcess);
+      if (!launch() || !connect(ctx, console, ownProcess)) break;
+    }
+  }
+
+  ctx.keys.stop();
+  ctx.say("PROGRAM_SHUTDOWN");
+  Sleep(800);
+  ctx.audio.shutdown();
+  ctx.speech.shutdown();
+  if (ownProcess) CloseHandle(ownProcess);
+  return 0;
+}
+
+int main(int argc, char** argv) {
+  // Take the current directory out of the DLL search path, so a stray DLL
+  // in whatever folder BlindCraft was started from is never loaded.
+  SetDllDirectoryW(L"");
+  try {
+    return run(argc, argv);
+  } catch (const std::exception& e) {
+    std::fprintf(stderr, "BlindCraft: fatal error: %s\n", e.what());
+    MessageBeep(MB_ICONERROR);
+    return 2;
+  }
+}

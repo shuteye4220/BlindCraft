@@ -1,0 +1,516 @@
+// SPDX-License-Identifier: MIT
+//
+// Orders, the action menu (Enter), the build menu (B) and the production
+// menu (F).
+#include <algorithm>
+#include <climits>
+#include <map>
+#include <set>
+
+#include "../core/Direction.h"
+#include "Session.h"
+
+using namespace BWAPI;
+
+namespace bc {
+
+namespace {
+
+Position tileCentre(TilePosition t) { return Position(t.x * 32 + 16, t.y * 32 + 16); }
+
+bool isZergMorphFrom(UnitType from, UnitType to) {
+  // Lair/Hive, Greater Spire, Sunken/Spore, Lurker, Guardian/Devourer.
+  return to.whatBuilds().first == from && from.getRace() == Races::Zerg && !from.isWorker() &&
+         from != UnitTypes::Zerg_Larva;
+}
+
+}  // namespace
+
+void Session::reportResult(bool ok, const std::string& okText) {
+  if (ok) {
+    ctx_.audio.commandOk();
+    ctx_.sayText(okText);
+  } else {
+    ctx_.audio.error();
+    ctx_.sayText(d_.lastError());
+  }
+}
+
+void Session::command(char which, bool queue) {
+  pruneSelection();
+  auto units = commandUnits();
+  if (units.empty()) {
+    ctx_.audio.error();
+    ctx_.say("NO_UNITS_SELECTED");
+    return;
+  }
+  const Position pos = tileCentre(cursor_);
+  Unit target = unitAtCursor();
+  const bool enemyTarget = target && d_.kindOf(target) == ObjectKind::Enemy;
+  int accepted = 0;
+  for (Unit u : units) {
+    bool ok = false;
+    switch (which) {
+      case 'A': ok = enemyTarget ? u->attack(target, queue) : u->attack(pos, queue); break;
+      case 'M': ok = u->move(pos, queue); break;
+      case 'P': ok = u->patrol(pos, queue); break;
+      case 'S': ok = u->stop(queue); break;
+      case 'D': ok = u->holdPosition(queue); break;
+      case 'G': ok = target ? u->rightClick(target, queue) : u->rightClick(pos, queue); break;
+      default: break;
+    }
+    if (ok) ++accepted;
+  }
+  if (accepted == 0) {
+    ctx_.audio.error();
+    ctx_.sayText(d_.lastError());
+    return;
+  }
+  ctx_.audio.commandOk();
+  const std::string count = arg(accepted);
+  const std::string place = d_.where(cursor_);
+  switch (which) {
+    case 'A':
+      if (enemyTarget) ctx_.say("ORDER_ATTACK_UNIT", {count, d_.name(target->getType())});
+      else ctx_.say("ORDER_ATTACK_MOVE", {count, place});
+      break;
+    case 'M': ctx_.say("ORDER_MOVE", {count, place}); break;
+    case 'P': ctx_.say("ORDER_PATROL", {count, place}); break;
+    case 'S': ctx_.say("ORDER_STOP", {count}); break;
+    case 'D': ctx_.say("ORDER_HOLD", {count}); break;
+    case 'G':
+      if (target) ctx_.say("ORDER_SMART_UNIT", {count, d_.name(target->getType())});
+      else ctx_.say("ORDER_MOVE", {count, place});
+      break;
+    default: break;
+  }
+  if (queue) ctx_.announce("QUEUED");
+}
+
+// --------------------------------------------------------------- action menu
+
+void Session::openActionMenu() {
+  pruneSelection();
+  auto units = commandUnits();
+  if (units.empty()) {
+    ctx_.audio.error();
+    ctx_.say("NO_UNITS_SELECTED");
+    return;
+  }
+  Player me = Broodwar->self();
+  Menu menu;
+  menu.title = units.size() == 1 ? d_.name(units.front()->getType())
+                                 : ctx_.t("SELECTED_COUNT", {arg(static_cast<int>(units.size()))});
+
+  // ---- page 1: orders that apply to the whole selection
+  MenuPage orders{ctx_.t("PAGE_ORDERS"), {}};
+  auto any = [&](auto pred) { return std::any_of(units.begin(), units.end(), pred); };
+  const bool mobile = any([](Unit u) { return !u->getType().isBuilding() || u->isLifted(); });
+  if (mobile) {
+    orders.items.push_back({ctx_.t("ACTION_MOVE"), [this] { command('M', false); }});
+    orders.items.push_back({ctx_.t("ACTION_ATTACK"), [this] { command('A', false); }});
+    orders.items.push_back({ctx_.t("ACTION_PATROL"), [this] { command('P', false); }});
+    orders.items.push_back({ctx_.t("ACTION_HOLD"), [this] { command('D', false); }});
+  }
+  orders.items.push_back({ctx_.t("ACTION_STOP"), [this] { command('S', false); }});
+  orders.items.push_back({ctx_.t("ACTION_SMART"), [this] { command('G', false); }});
+  if (any([](Unit u) { return u->getType().isWorker(); })) {
+    orders.items.push_back({ctx_.t("ACTION_BUILD"), [this] { openBuildMenu(); }});
+    orders.items.push_back({ctx_.t("ACTION_RETURN_CARGO"), [this, units] {
+      int n = 0;
+      for (Unit u : units)
+        if (u->exists() && u->canReturnCargo() && u->returnCargo()) ++n;
+      reportResult(n > 0, ctx_.t("ORDER_RETURN", {arg(n)}));
+    }});
+  }
+  auto addAll = [&](const char* key, auto can, auto act, const char* okKey) {
+    if (!any(can)) return;
+    orders.items.push_back({ctx_.t(key), [this, units, can, act, okKey] {
+      int n = 0;
+      for (Unit u : units)
+        if (u->exists() && can(u) && act(u)) ++n;
+      reportResult(n > 0, ctx_.t(okKey, {arg(n)}));
+    }});
+  };
+  addAll("ACTION_SIEGE", [](Unit u) { return u->canSiege(); }, [](Unit u) { return u->siege(); }, "ORDER_DONE");
+  addAll("ACTION_UNSIEGE", [](Unit u) { return u->canUnsiege(); }, [](Unit u) { return u->unsiege(); }, "ORDER_DONE");
+  addAll("ACTION_BURROW", [](Unit u) { return u->canBurrow(); }, [](Unit u) { return u->burrow(); }, "ORDER_DONE");
+  addAll("ACTION_UNBURROW", [](Unit u) { return u->canUnburrow(); }, [](Unit u) { return u->unburrow(); }, "ORDER_DONE");
+  addAll("ACTION_CLOAK", [](Unit u) { return u->canCloak(); }, [](Unit u) { return u->cloak(); }, "ORDER_DONE");
+  addAll("ACTION_DECLOAK", [](Unit u) { return u->canDecloak(); }, [](Unit u) { return u->decloak(); }, "ORDER_DONE");
+  addAll("ACTION_UNLOAD_ALL", [](Unit u) { return u->canUnloadAll(); }, [](Unit u) { return u->unloadAll(); }, "ORDER_DONE");
+  addAll("ACTION_LIFT", [](Unit u) { return u->canLift(); }, [](Unit u) { return u->lift(); }, "ORDER_DONE");
+  {
+    const TilePosition c = cursor_;
+    addAll("ACTION_LAND", [](Unit u) { return u->canLand(); },
+           [c](Unit u) {
+             const UnitType t = u->getType();
+             return u->land(TilePosition(c.x - t.tileWidth() / 2, c.y - t.tileHeight() / 2));
+           },
+           "ORDER_DONE");
+    addAll("ACTION_RALLY", [](Unit u) { return u->canSetRallyPosition(); },
+           [c](Unit u) { return u->setRallyPoint(tileCentre(c)); }, "ORDER_RALLY");
+  }
+  addAll("ACTION_CANCEL",
+         [](Unit u) {
+           return u->canCancelTrain() || u->canCancelConstruction() || u->canCancelResearch() ||
+                  u->canCancelUpgrade() || u->canCancelMorph() || u->canCancelAddon();
+         },
+         [](Unit u) {
+           if (u->canCancelConstruction()) return u->cancelConstruction();
+           if (u->canCancelMorph()) return u->cancelMorph();
+           if (u->canCancelAddon()) return u->cancelAddon();
+           if (u->canCancelTrain()) return u->cancelTrain(-2);  // the last one queued
+           if (u->canCancelResearch()) return u->cancelResearch();
+           return u->cancelUpgrade();
+         },
+         "ORDER_CANCELLED");
+  menu.pages.push_back(std::move(orders));
+
+  // ---- one page per producing type in the selection
+  std::set<int> typesDone;
+  for (Unit producer : units) {
+    const UnitType pt = producer->getType();
+    if (!typesDone.insert(pt.getID()).second) continue;
+    MenuPage page{d_.name(pt), {}};
+    for (UnitType t : UnitTypes::allUnitTypes()) {
+      if (t.isHero() || t.getRace() != pt.getRace()) continue;
+      const bool fromLarva = pt.producesLarva() && t.whatBuilds().first == UnitTypes::Zerg_Larva;
+      const bool direct = t.whatBuilds().first == pt;
+      if (!fromLarva && !direct) continue;
+      if (pt.isWorker()) continue;  // workers build through the build menu
+      std::string label = d_.name(t) + ", " + d_.cost(t);
+      if (!Broodwar->canMake(t, fromLarva ? nullptr : producer)) label += ", " + ctx_.t("UNAVAILABLE");
+      if (t.isAddon()) {
+        page.items.push_back({ctx_.t("ADDON_ITEM", {label}), [this, units, t, pt] {
+          for (Unit u : units)
+            if (u->exists() && u->getType() == pt && u->canBuildAddon(t)) {
+              reportResult(u->buildAddon(t), ctx_.t("ADDON_STARTED", {d_.name(t)}));
+              return;
+            }
+          ctx_.audio.error();
+          ctx_.sayText(d_.lastError());
+        }});
+      } else if (isZergMorphFrom(pt, t) || (t.isBuilding() && direct && pt.isBuilding())) {
+        page.items.push_back({ctx_.t("MORPH_ITEM", {label}), [this, units, t, pt] {
+          int n = 0;
+          for (Unit u : units)
+            if (u->exists() && u->getType() == pt && u->canMorph(t) && u->morph(t)) {
+              ++n;
+              if (t.isBuilding()) break;  // one Lair, not three
+            }
+          reportResult(n > 0, ctx_.t("MORPH_STARTED", {d_.counted(t, n)}));
+        }});
+      } else {
+        page.items.push_back({label, [this, t] { train(t); }, true});
+      }
+    }
+    for (TechType tech : TechTypes::allTechTypes()) {
+      if (tech.whatResearches() != pt || !me || me->hasResearched(tech) || !me->isResearchAvailable(tech))
+        continue;
+      std::string label = ctx_.t("RESEARCH_ITEM", {d_.name(tech), d_.cost(tech.mineralPrice(), tech.gasPrice(), 0)});
+      if (me->isResearching(tech)) label += ", " + ctx_.t("IN_PROGRESS");
+      page.items.push_back({label, [this, tech] { research(tech); }});
+    }
+    for (UpgradeType up : UpgradeTypes::allUpgradeTypes()) {
+      if (up.whatUpgrades() != pt || !me) continue;
+      const int level = me->getUpgradeLevel(up);
+      if (level >= me->getMaxUpgradeLevel(up)) continue;
+      std::string label = ctx_.t("UPGRADE_ITEM", {d_.name(up), arg(level + 1), arg(me->getMaxUpgradeLevel(up)),
+                                                  d_.cost(up.mineralPrice(level + 1), up.gasPrice(level + 1), 0)});
+      if (me->isUpgrading(up)) label += ", " + ctx_.t("IN_PROGRESS");
+      page.items.push_back({label, [this, up] { upgrade(up); }});
+    }
+    menu.pages.push_back(std::move(page));
+  }
+
+  // ---- abilities (spells and toggles that need research or energy)
+  MenuPage spells{ctx_.t("PAGE_ABILITIES"), {}};
+  std::set<int> techsDone;
+  for (Unit u : units) {
+    const UnitType ut = u->getType();
+    for (TechType tech : ut.abilities()) {
+      if (!techsDone.insert(tech.getID()).second) continue;
+      // Toggles already have their own items above.
+      if (tech == TechTypes::Tank_Siege_Mode || tech == TechTypes::Burrowing ||
+          tech == TechTypes::Cloaking_Field || tech == TechTypes::Personnel_Cloaking)
+        continue;
+      const bool usable = any([&](Unit v) {
+        return v->canUseTechWithoutTarget(tech) || v->canUseTechPosition(tech) || v->canUseTechUnit(tech);
+      });
+      std::string label = d_.name(tech);
+      if (tech.energyCost() > 0) label += ", " + ctx_.t("ENERGY_COST", {arg(tech.energyCost())});
+      if (!usable) label += ", " + ctx_.t("UNAVAILABLE");
+      spells.items.push_back({label, [this, tech] { useTech(tech); }});
+    }
+  }
+  menu.pages.push_back(std::move(spells));
+  openMenu(std::move(menu));
+}
+
+void Session::useTech(TechType tech) {
+  pruneSelection();
+  auto units = commandUnits();
+  const Position pos = tileCentre(cursor_);
+  if (!tech.targetsPosition() && !tech.targetsUnit()) {
+    int n = 0;
+    for (Unit u : units)
+      if (u->canUseTechWithoutTarget(tech) && u->useTech(tech)) ++n;
+    reportResult(n > 0, ctx_.t("TECH_USED", {d_.name(tech), arg(n)}));
+    return;
+  }
+  // Targeted spells: one caster, the one with the most energy.
+  Unit caster = nullptr;
+  for (Unit u : units) {
+    const bool can = tech.targetsUnit() ? u->canUseTechUnit(tech) : u->canUseTechPosition(tech);
+    if (can && (!caster || u->getEnergy() > caster->getEnergy())) caster = u;
+  }
+  if (!caster) {
+    ctx_.audio.error();
+    ctx_.sayText(d_.lastError());
+    return;
+  }
+  if (tech.targetsUnit()) {
+    for (Unit target : d_.unitsOnTile(cursor_)) {
+      if (caster->canUseTechUnit(tech, target)) {
+        reportResult(caster->useTech(tech, target),
+                     ctx_.t("TECH_ON_UNIT", {d_.name(tech), d_.name(target->getType())}));
+        return;
+      }
+    }
+    if (!tech.targetsPosition()) {
+      ctx_.audio.error();
+      ctx_.say("NEED_TARGET_UNIT");
+      return;
+    }
+  }
+  reportResult(caster->useTech(tech, pos), ctx_.t("TECH_AT", {d_.name(tech), d_.where(cursor_)}));
+}
+
+// ------------------------------------------------------------------- building
+
+Unit Session::pickWorker(UnitType building) const {
+  const UnitType workerType = building.whatBuilds().first;
+  const Position at = tileCentre(cursor_);
+  Unit best = nullptr;
+  int bestDist = INT_MAX;
+  auto consider = [&](Unit u, bool strict) {
+    if (!u->exists() || u->getType() != workerType || !u->isCompleted()) return;
+    if (u->isConstructing() || u->getOrder() == Orders::PlaceBuilding) return;  // busy building
+    if (strict && !(u->isIdle() || (u->isGatheringMinerals() && !u->isCarryingMinerals()))) return;
+    const int dist = u->getDistance(at);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = u;
+    }
+  };
+  // Prefer a selected worker; otherwise borrow the nearest free one.
+  for (Unit u : selection_) consider(u, false);
+  if (best || !Broodwar->self()) return best;
+  for (Unit u : Broodwar->self()->getUnits()) consider(u, true);
+  if (best) return best;
+  for (Unit u : Broodwar->self()->getUnits()) consider(u, false);
+  return best;
+}
+
+void Session::placeBuilding(Unit worker, UnitType type) {
+  TilePosition spot = TilePositions::Invalid;
+  if (type.isRefinery()) {
+    int bestDist = INT_MAX;
+    for (Unit g : Broodwar->getGeysers()) {
+      const TilePosition p = g->getTilePosition();
+      const int dist = p.getApproxDistance(cursor_);
+      if (dist < bestDist && dist <= 15 && Broodwar->canBuildHere(p, type, worker)) {
+        bestDist = dist;
+        spot = p;
+      }
+    }
+  } else {
+    // Centre the footprint on the cursor, then spiral outwards.
+    const TilePosition origin(cursor_.x - type.tileWidth() / 2, cursor_.y - type.tileHeight() / 2);
+    for (int r = 0; r <= 12 && !spot.isValid(); ++r) {
+      for (int dy = -r; dy <= r && !spot.isValid(); ++dy) {
+        for (int dx = -r; dx <= r; ++dx) {
+          if (std::max(std::abs(dx), std::abs(dy)) != r) continue;  // ring only
+          const TilePosition p(origin.x + dx, origin.y + dy);
+          if (p.isValid() && Broodwar->canBuildHere(p, type, worker)) {
+            spot = p;
+            break;
+          }
+        }
+      }
+    }
+  }
+  if (!spot.isValid()) {
+    ctx_.audio.error();
+    ctx_.say("CANNOT_BUILD_NEAR", {d_.name(type)});
+    return;
+  }
+  if (!worker->build(type, spot)) {
+    ctx_.audio.error();
+    ctx_.sayText(d_.lastError());
+    return;
+  }
+  const Bearing b = bearing(cursor_.x, cursor_.y, spot.x + type.tileWidth() / 2,
+                            spot.y + type.tileHeight() / 2, 1);
+  const std::string offset = b.dir == Compass::Here
+                                 ? ctx_.t("AT_CURSOR")
+                                 : ctx_.t("FROM_CURSOR", {arg(b.distance), ctx_.t(compassKey(b.dir))});
+  ctx_.audio.commandOk();
+  ctx_.say("BUILD_ORDERED", {d_.name(worker->getType()), d_.name(type), offset});
+}
+
+void Session::openBuildMenu() {
+  Player me = Broodwar->self();
+  if (!me) return;
+  Race race = me->getRace();
+  for (Unit u : selection_)
+    if (u->exists() && u->getType().isWorker()) race = u->getType().getRace();
+  const UnitType worker = race.getWorker();
+  Menu menu;
+  menu.title = ctx_.t("MENU_BUILD");
+  MenuPage page{ctx_.t("MENU_BUILD"), {}};
+  for (UnitType t : UnitTypes::allUnitTypes()) {
+    if (t.whatBuilds().first != worker || !t.isBuilding() || t.isAddon() || t.isHero()) continue;
+    std::string label = d_.name(t) + ", " + d_.cost(t);
+    if (!Broodwar->canMake(t)) label += ", " + ctx_.t("UNAVAILABLE");
+    page.items.push_back({label, [this, t] {
+      Unit w = pickWorker(t);
+      if (!w) {
+        ctx_.audio.error();
+        ctx_.say("NEED_WORKER");
+        return;
+      }
+      placeBuilding(w, t);
+    }});
+  }
+  menu.pages.push_back(std::move(page));
+  openMenu(std::move(menu));
+}
+
+// ----------------------------------------------------------------- production
+
+void Session::train(UnitType type) {
+  Player me = Broodwar->self();
+  if (!me) return;
+  const bool larva = type.whatBuilds().first == UnitTypes::Zerg_Larva;
+  Unit best = nullptr;
+  size_t bestQueue = SIZE_MAX;
+  for (Unit u : me->getUnits()) {
+    if (!u->isCompleted()) continue;
+    if (larva) {
+      if (!u->getType().producesLarva() || u->getLarva().empty()) continue;
+      const size_t spare = 3 - std::min<size_t>(3, u->getLarva().size());  // most larva first
+      if (spare < bestQueue && u->canTrain(type)) {
+        bestQueue = spare;
+        best = u;
+      }
+      continue;
+    }
+    if (u->getType() != type.whatBuilds().first) continue;
+    const size_t q = u->getTrainingQueue().size();
+    // Prefer selected buildings, then the shortest queue.
+    const bool selected = std::find(selection_.begin(), selection_.end(), u) != selection_.end();
+    const size_t score = q * 2 + (selected ? 0 : 1);
+    if (q < 5 && score < bestQueue && u->canTrain(type)) {
+      bestQueue = score;
+      best = u;
+    }
+  }
+  if (!best) {
+    ctx_.audio.error();
+    // Say what is missing, which is more useful than "can't".
+    for (const auto& req : type.requiredUnits()) {
+      if (me->completedUnitCount(req.first) == 0 && req.first != UnitTypes::Zerg_Larva) {
+        ctx_.say("REQUIRES", {d_.name(type), d_.name(req.first)});
+        return;
+      }
+    }
+    if (me->minerals() < type.mineralPrice()) {
+      ctx_.say("NEED_MINERALS", {arg(type.mineralPrice() - me->minerals())});
+      return;
+    }
+    if (me->gas() < type.gasPrice()) {
+      ctx_.say("NEED_GAS", {arg(type.gasPrice() - me->gas())});
+      return;
+    }
+    if (type.supplyRequired() > 0 && me->supplyUsed() + type.supplyRequired() > me->supplyTotal()) {
+      ctx_.say("NEED_SUPPLY");
+      return;
+    }
+    ctx_.say(larva ? "NO_LARVA" : "NO_PRODUCER", {d_.name(type)});
+    return;
+  }
+  reportResult(best->train(type), ctx_.t("TRAINING_STARTED", {d_.name(type), d_.name(best->getType())}));
+}
+
+void Session::research(TechType tech) {
+  if (!Broodwar->self()) return;
+  for (Unit u : Broodwar->self()->getUnits()) {
+    if (u->getType() == tech.whatResearches() && u->isCompleted() && u->canResearch(tech)) {
+      reportResult(u->research(tech), ctx_.t("RESEARCH_STARTED", {d_.name(tech)}));
+      return;
+    }
+  }
+  ctx_.audio.error();
+  ctx_.sayText(d_.lastError());
+}
+
+void Session::upgrade(UpgradeType up) {
+  if (!Broodwar->self()) return;
+  for (Unit u : Broodwar->self()->getUnits()) {
+    if (u->getType() == up.whatUpgrades() && u->isCompleted() && u->canUpgrade(up)) {
+      reportResult(u->upgrade(up), ctx_.t("UPGRADE_STARTED", {d_.name(up)}));
+      return;
+    }
+  }
+  ctx_.audio.error();
+  ctx_.sayText(d_.lastError());
+}
+
+void Session::openProductionMenu() {
+  Player me = Broodwar->self();
+  if (!me) return;
+  std::set<int> owned;
+  bool hasLarvaProducer = false;
+  for (Unit u : me->getUnits()) {
+    if (!u->isCompleted()) continue;
+    owned.insert(u->getType().getID());
+    if (u->getType().producesLarva()) hasLarvaProducer = true;
+  }
+  Menu menu;
+  menu.title = ctx_.t("MENU_PRODUCTION");
+  MenuPage units{ctx_.t("PAGE_UNITS"), {}}, techs{ctx_.t("PAGE_RESEARCH"), {}}, ups{ctx_.t("PAGE_UPGRADES"), {}};
+  for (UnitType t : UnitTypes::allUnitTypes()) {
+    if (t.isHero() || t.isBuilding() || t.getRace() != me->getRace()) continue;
+    const UnitType from = t.whatBuilds().first;
+    const bool larva = from == UnitTypes::Zerg_Larva;
+    if (larva ? !hasLarvaProducer : !owned.count(from.getID())) continue;
+    if (!larva && from.getRace() == Races::Zerg && !from.isBuilding()) continue;  // Lurker etc.: morphs
+    if (t == UnitTypes::Protoss_Interceptor || t == UnitTypes::Protoss_Scarab) continue;
+    std::string label = d_.name(t) + ", " + d_.cost(t);
+    if (!Broodwar->canMake(t)) label += ", " + ctx_.t("UNAVAILABLE");
+    units.items.push_back({label, [this, t] { train(t); }, true});
+  }
+  for (TechType tech : TechTypes::allTechTypes()) {
+    if (!owned.count(tech.whatResearches().getID()) || me->hasResearched(tech) ||
+        !me->isResearchAvailable(tech))
+      continue;
+    std::string label = ctx_.t("RESEARCH_ITEM", {d_.name(tech), d_.cost(tech.mineralPrice(), tech.gasPrice(), 0)});
+    if (me->isResearching(tech)) label += ", " + ctx_.t("IN_PROGRESS");
+    techs.items.push_back({label, [this, tech] { research(tech); }});
+  }
+  for (UpgradeType up : UpgradeTypes::allUpgradeTypes()) {
+    if (!owned.count(up.whatUpgrades().getID())) continue;
+    const int level = me->getUpgradeLevel(up);
+    if (level >= me->getMaxUpgradeLevel(up)) continue;
+    std::string label = ctx_.t("UPGRADE_ITEM", {d_.name(up), arg(level + 1), arg(me->getMaxUpgradeLevel(up)),
+                                                d_.cost(up.mineralPrice(level + 1), up.gasPrice(level + 1), 0)});
+    if (me->isUpgrading(up)) label += ", " + ctx_.t("IN_PROGRESS");
+    ups.items.push_back({label, [this, up] { upgrade(up); }});
+  }
+  menu.pages = {std::move(units), std::move(techs), std::move(ups)};
+  openMenu(std::move(menu));
+}
+
+} // namespace bc

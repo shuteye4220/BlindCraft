@@ -1,0 +1,96 @@
+# Installing BlindCraft
+
+You need **StarCraft: Brood War 1.16.1**, installed from the original CDs
+and patched to 1.16.1. The free and Remastered versions from Battle.net
+don't work: BWAPI only supports 1.16.1.
+
+## 1. StarCraft 1.16.1
+
+1. Install StarCraft, then Brood War, from the CDs. Your CD keys are asked
+   for during installation.
+2. Copy `INSTALL.EXE` from the Brood War CD into the StarCraft folder and
+   rename it `BroodWar.mpq`. Do the same with the StarCraft CD's
+   `INSTALL.EXE`, renamed `StarCraft.mpq`. The game then runs without the
+   CDs.
+3. Install the Brood War 1.16.1 patch (`BW-1161.exe`). **Disconnect from the
+   internet first**, so the patcher can't "update" you past 1.16.1.
+
+Under Wine on Linux, the Lutris script "StarCraft: Brood War Classic" does
+all three steps.
+
+## 2. BWAPI.dll
+
+BlindCraft talks to the game through BWAPI 4.4.0. Install BWAPI 4.4.0 from
+its [release page](https://github.com/bwapi/bwapi/releases/tag/v4.4.0). Then
+copy `Starcraft\bwapi-data\BWAPI.dll` from the BWAPI install folder to:
+
+```
+StarCraft\bwapi-data\BWAPI.dll
+```
+
+The `BWAPI.dll` that came with the old Starcraft Access beta is the same
+official 4.4.0 file and also works.
+
+## 3. BlindCraft
+
+Unzip the BlindCraft package **into the StarCraft folder**, so that
+`BlindCraft.exe` sits next to `StarCraft.exe`. The package's
+`bwapi-data\bwapi.ini` replaces BWAPI's. If you already have one, BlindCraft
+only needs `shared_memory = ON` in `[config]`. Its game setup rewrites the
+`[auto_menu]` section.
+
+For speech you need one of these:
+
+- **NVDA:** `nvdaControllerClient.dll` is in the package. Leave it next to
+  `BlindCraft.exe`.
+- **JAWS and other screen readers:** put `Tolk.dll` and its helper DLLs
+  next to `BlindCraft.exe`.
+- **ZDSR or Boy:** put `ZDSRAPI.dll` or `BoyCtrl.dll` next to
+  `BlindCraft.exe`. The ones from the old mod work.
+- **No screen reader:** Windows' SAPI voices are used automatically.
+
+## 4. Playing
+
+Run `BlindCraft.exe`. It speaks, then opens the **game setup**:
+
+| Choice | What happens |
+|---|---|
+| Custom game against the computer | Choose map, race, number of opponents, their race, game type, then Start. |
+| Host a LAN game | Choose map, race, game type, and how many players to wait for. |
+| Join a LAN game | Joins the first LAN game it finds. |
+| StarCraft's own menus | BWAPI doesn't click anything. Use this for the campaigns and Battle.net. |
+| Play again | Repeats your last settings. |
+
+BlindCraft starts StarCraft, BWAPI clicks through the menus, and the match
+begins. After a match, press **Enter** at the score screen; BWAPI then starts
+the next match with the same settings. Press **F9** at StarCraft's menus to
+change the settings; BlindCraft restarts StarCraft with them.
+
+If you start StarCraft yourself (for example with Chaoslauncher and the BWAPI
+injector), start BlindCraft afterwards and it just connects. Use
+`BlindCraft.exe --setup` to change the game settings in that case.
+
+## Under Wine (Linux)
+
+Run it from a terminal in the StarCraft folder:
+
+```
+wine BlindCraft.exe
+```
+
+- **Speech:** BlindCraft notices Wine and speaks through your Linux Speech
+  Dispatcher (`/usr/bin/spd-say`), the same voice Orca uses. This is
+  experimental. If it stays silent, set `speech = sapi` or
+  `console_echo = on` in `blindcraft.ini`; with echo on, Orca reads
+  BlindCraft's lines in the terminal.
+- **Keyboard:** BlindCraft's keys work while the StarCraft window has focus.
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| "StarCraft 1.16.1 was not found" | Put BlindCraft in the StarCraft folder, or set `starcraft_path` in `blindcraft.ini`. |
+| "Could not load BWAPI" | Check `bwapi-data\BWAPI.dll`. Some antivirus programs block DLL injection; allow `BlindCraft.exe`. |
+| Version warning | Re-apply the 1.16.1 patch while offline. |
+| Keys do nothing in a match | Make sure the StarCraft window has focus. F11 may be on: press it again. |
+| My chat isn't sent | Use Shift+Enter, not Enter. |
