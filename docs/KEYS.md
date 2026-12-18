@@ -152,6 +152,14 @@ multiplayer too. Settings are `helper_workers`, `helper_produce`,
   whether you're winning, by what the units cost and how hurt they are. They
   replace the separate "under attack", lost and killed messages there.
 
+- **Defend**: idle soldiers attack-move toward a visible enemy within 10
+  tiles, or within 14 tiles when a unit of yours within 8 tiles is under
+  attack. They prefer units that fight back over buildings and workers,
+  only pick targets they can hit (ground or air), and leave alone units on
+  hold position, siege mode, burrowed, loaded or disabled, and units that
+  can't attack (Medics, transports, casters). Busy units (moving, already
+  attacking) are never redirected. Setting: `helper_defend`.
+
 | Key | What it does |
 |---|---|
 | M | Rally square here (the target's tile, or your square) |

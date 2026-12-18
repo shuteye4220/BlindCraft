@@ -629,3 +629,5 @@ BATTLE_LOSING=You're losing.
 BATTLE_EVEN=Evenly matched.
 BATTLE_UNSEEN=The enemy can't be seen.
 BATTLE_NOTHING=nothing
+HELPER_DEFEND=Defend: idle soldiers go after enemies that come close or attack their neighbours
+DEFENDING=Defending: {0} soldiers engaging at {1}

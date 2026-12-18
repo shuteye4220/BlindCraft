@@ -107,6 +107,8 @@ class Session {
   void helperProduce();
   void helperSupply();
   void helperBattles();
+  void helperDefend();
+  std::map<int, uint64_t> defendOrderedMs_;  // unit id -> when Defend last sent it
   // A Battle-summary area containing this tile counts the death; true if
   // it did (then the usual lost/killed announcement is skipped).
   bool battleDeath(BWAPI::Unit u);

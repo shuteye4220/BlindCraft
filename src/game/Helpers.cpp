@@ -10,6 +10,8 @@
 //   supply   warn before supply runs out ("warn"), or also build it ("build")
 //   rally    new soldiers walk to the rally square (on while one is set)
 //   battles  one running report per fight instead of separate alerts
+//   defend   idle soldiers go after enemies that come close or attack
+//            their neighbours, instead of standing still
 #include <algorithm>
 #include <climits>
 #include <map>
@@ -55,6 +57,7 @@ void Session::runHelpers() {
   if (helperOn("produce")) helperProduce();
   if (ctx_.config.getString("helper_supply", "off") != "off") helperSupply();
   if (helperOn("battles")) helperBattles();
+  if (helperOn("defend")) helperDefend();
 }
 
 void Session::noteManual(const std::vector<Unit>& units, bool manual) {
@@ -455,6 +458,71 @@ void Session::helperBattles() {
   }
 }
 
+// -------------------------------------------------------------- 6. defend
+
+void Session::helperDefend() {
+  Player me = Broodwar->self();
+  constexpr int kSeeRange = 10 * 32;    // an enemy this close gets attacked
+  constexpr int kHelpRange = 8 * 32;    // a friend under attack this close gets help
+  constexpr int kReach = 14 * 32;       // but never chase further than this
+  std::vector<Unit> enemies, hurtFriends;
+  for (Unit u : Broodwar->getAllUnits()) {
+    if (!u->exists() || !u->isVisible() || isClutterType(u->getType())) continue;
+    if (u->getPlayer() == me) {
+      if (u->isUnderAttack()) hurtFriends.push_back(u);
+      continue;
+    }
+    if (!me->isEnemy(u->getPlayer()) || !u->isDetected()) continue;
+    enemies.push_back(u);
+  }
+  if (enemies.empty()) return;
+  std::map<std::pair<int, int>, int> engagedBySquare;
+  const int s = squareSize();
+  for (Unit u : me->getUnits()) {
+    const UnitType t = u->getType();
+    if (!isSoldier(u) || !u->isIdle() || u->isHoldingPosition() || u->isLoaded() || u->isBurrowed() ||
+        u->isSieged() || u->isStasised() || u->isLockedDown() || u->isMaelstrommed())
+      continue;
+    const bool hitsGround = t.groundWeapon() != WeaponTypes::None || t == UnitTypes::Protoss_Reaver;
+    const bool hitsAir = t.airWeapon() != WeaponTypes::None || t == UnitTypes::Protoss_Carrier;
+    if (!hitsGround && !hitsAir) continue;  // medics, transports, casters stay put
+    auto it = defendOrderedMs_.find(u->getID());
+    if (it != defendOrderedMs_.end() && ctx_.nowMs - it->second < 3000) continue;
+    bool friendNeedsHelp = false;
+    for (Unit f : hurtFriends)
+      if (f != u && u->getDistance(f) <= kHelpRange) {
+        friendNeedsHelp = true;
+        break;
+      }
+    Unit best = nullptr;
+    int bestD = INT_MAX;
+    for (Unit e : enemies) {
+      if (e->isFlying() ? !hitsAir : !hitsGround) continue;
+      const int d = u->getDistance(e);
+      if (d > (friendNeedsHelp ? kReach : kSeeRange)) continue;
+      // Prefer things that fight back over buildings and workers.
+      const int score = d + (e->getType().isBuilding() ? 8 * 32 : 0) + (e->getType().isWorker() ? 4 * 32 : 0);
+      if (score < bestD) {
+        bestD = score;
+        best = e;
+      }
+    }
+    if (!best) continue;
+    // Attack-move, so it fights whatever is in the way too.
+    if (u->attack(best->getPosition())) {
+      defendOrderedMs_[u->getID()] = ctx_.nowMs;
+      const TilePosition p = best->getTilePosition();
+      ++engagedBySquare[{p.x / s, p.y / s}];
+    }
+  }
+  if (defendOrderedMs_.size() > 2000) defendOrderedMs_.clear();
+  for (const auto& e : engagedBySquare) {
+    const std::string key = "defend" + std::to_string(e.first.first) + "," + std::to_string(e.first.second);
+    if (attackCooldown_.allow(ctx_.nowMs, key))
+      ctx_.announce("DEFENDING", {arg(e.second), squareName(e.first.first, e.first.second)});
+  }
+}
+
 // ---------------------------------------------------------------- the menu
 
 void Session::openHelpersMenu(size_t at) {
@@ -491,6 +559,7 @@ void Session::openHelpersMenu(size_t at) {
                                    : (target_ && target_->exists()) ? target_->getTilePosition() : cursor_);
                         }});
   page.items.push_back({ctx_.t("HELPER_BATTLES") + ", " + onOff("battles"), toggle("battles", "HELPER_BATTLES", 4)});
+  page.items.push_back({ctx_.t("HELPER_DEFEND") + ", " + onOff("defend"), toggle("defend", "HELPER_DEFEND", 5)});
   if (!keepTraining_.empty()) {
     page.items.push_back({ctx_.t("KEEP_TRAINING_STOP_ALL", {arg(static_cast<int>(keepTraining_.size()))}), [this] {
       keepTraining_.clear();

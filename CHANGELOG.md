@@ -2,6 +2,13 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.23
+
+- **Defend helper** (optional, F10, Helpers): idle soldiers attack-move
+  toward enemies that come close or attack their neighbours, instead of
+  standing still while a fight happens just out of their reach. Units on
+  hold position, sieged, burrowed or busy are left alone.
+
 ## v0.1.0-alpha.22
 
 - **Optional helpers**, all off until switched on in the game menu (F10,
