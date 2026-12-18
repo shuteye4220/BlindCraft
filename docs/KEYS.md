@@ -75,8 +75,10 @@ your square, which square it's on.
 | Ctrl+E / Ctrl+Alt+E | All workers / all idle workers at once |
 | R T Y U I O P | One soldier of a kind, one by one (table below) |
 | Ctrl+R ... Ctrl+P | All soldiers of that kind, anywhere |
+| Ctrl+Shift+R ... Ctrl+Shift+P | One unit type of that kind at a time, anywhere: Ctrl+Shift+I gives all your Wraiths, again all your Valkyries, again the whole kind |
 | D / Alt+D | All workers / idle workers on the square |
 | F G H J K L ; | All soldiers of that kind on the square (Ctrl: anywhere) |
+| Shift+F ... Shift+; | One unit type of that kind at a time, on the square |
 | S / Ctrl+S | All soldiers on the square / anywhere |
 | Shift+S or Alt+S | Workers and soldiers on the square (Ctrl: anywhere) |
 | 1 / Ctrl+1 | Everything of the types you command, on the square / anywhere |
@@ -97,6 +99,11 @@ and whatever you built first:
 | I | K | light air | Wraith, Valkyrie | Scout, Corsair | Mutalisk, Scourge |
 | O | L | heavy air | Battlecruiser | Carrier, Arbiter | Guardian, Devourer |
 | P | ; | transports and detectors | Dropship, Science Vessel | Shuttle, Observer | Overlord |
+
+To narrow a kind down to one unit type, Ctrl+Shift with R to P (anywhere)
+or Shift with F to ; (on your square) steps through the types you have,
+most numerous first, then back to the whole kind. The 1 key does something
+similar from what you command now: all units of the same types.
 
 Campaign heroes and other special units go by what they are (flying
 transport or detector, spellcaster, large, ranged).

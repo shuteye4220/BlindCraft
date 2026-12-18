@@ -2,6 +2,12 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.28
+
+- **One unit type at a time.** Ctrl+Shift with R to P steps through the unit
+  types of that kind anywhere (all Wraiths, then all Valkyries, then the
+  whole kind again); Shift with F to ; does the same on your square.
+
 ## v0.1.0-alpha.27
 
 - **Soldier keys no longer move around.** R to P (and F to ;) each mean one

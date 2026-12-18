@@ -181,6 +181,10 @@ class Session {
   void controlAll(const UnitPred& pred, bool local, const std::string& what);
   bool isSoldier(BWAPI::Unit u) const;
   static int soldierSlot(BWAPI::UnitType t);
+  // Ctrl+Shift+R..P / Shift+F..;: one unit type of a kind at a time.
+  void cycleTypeInSlot(int slot, bool local, const std::string& key);
+  std::string typeCycleKey_;
+  size_t typeCycleIndex_ = 0;
   std::vector<MenuItem> currentOrders();
   void cycleOrder(int dir);
   void runOrder(bool queue, bool previous);

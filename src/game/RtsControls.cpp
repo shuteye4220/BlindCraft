@@ -299,6 +299,7 @@ int Session::soldierSlot(UnitType t) {
 }
 
 void Session::controlOne(int dir, const std::string& key, const UnitPred& pred, bool local, const std::string& what) {
+  typeCycleKey_.clear();
   Player me = Broodwar->self();
   if (!me) return;
   std::vector<Unit> list;
@@ -342,6 +343,7 @@ void Session::controlOne(int dir, const std::string& key, const UnitPred& pred, 
 }
 
 void Session::controlAll(const UnitPred& pred, bool local, const std::string& what) {
+  typeCycleKey_.clear();
   Player me = Broodwar->self();
   if (!me) return;
   const auto inSquare = local ? squareUnits(squareX_, squareY_) : std::vector<Unit>();
@@ -367,6 +369,39 @@ void Session::controlAll(const UnitPred& pred, bool local, const std::string& wh
   std::string text = ctx_.t("CONTROLLING", {arg(static_cast<int>(list.size()))});
   for (UnitType t : order) text += ", " + d_.counted(t, counts[t.getName()]);
   ctx_.sayText(text);
+}
+
+void Session::cycleTypeInSlot(int slot, bool local, const std::string& key) {
+  Player me = Broodwar->self();
+  if (!me) return;
+  // The types of this kind you have (on the square, or anywhere), most first.
+  const auto inSquare = local ? squareUnits(squareX_, squareY_) : std::vector<Unit>();
+  std::map<int, int> counts;
+  for (Unit u : me->getUnits()) {
+    if (!isSoldier(u) || soldierSlot(u->getType()) != slot) continue;
+    if (local && std::find(inSquare.begin(), inSquare.end(), u) == inSquare.end()) continue;
+    ++counts[u->getType().getID()];
+  }
+  const std::string what = ctx_.t("SLOT_" + std::to_string(slot));
+  if (counts.empty()) {
+    ctx_.audio.error();
+    ctx_.say(local ? "NONE_HERE" : "NONE_AT_ALL", {what});
+    return;
+  }
+  std::vector<std::pair<int, int>> types(counts.begin(), counts.end());
+  std::stable_sort(types.begin(), types.end(), [](auto a, auto b) { return a.second > b.second; });
+  // One stop per type, then the whole kind (when there's more than one type).
+  const size_t stops = types.size() > 1 ? types.size() + 1 : 1;
+  if (typeCycleKey_ != key) typeCycleIndex_ = 0;
+  else typeCycleIndex_ = (typeCycleIndex_ + 1) % stops;
+  const std::string keepKey = key;
+  if (typeCycleIndex_ < types.size()) {
+    const UnitType t(types[typeCycleIndex_].first);
+    controlAll([this, t](Unit u) { return isSoldier(u) && u->getType() == t; }, local, d_.counted(t, 2));
+  } else {
+    controlAll([this, slot](Unit u) { return isSoldier(u) && soldierSlot(u->getType()) == slot; }, local, what);
+  }
+  typeCycleKey_ = keepKey;  // controlAll cleared it, like every other way of choosing units
 }
 
 // ------------------------------------------------------------------- orders
@@ -605,6 +640,13 @@ bool Session::rtsKey(const KeyEvent& k) {
     const bool one = vk == kOne[slot], all = vk == kAll[slot];
     if (!one && !all) continue;
     if (alt) return false;
+    // Narrowing to one unit type of the kind: Ctrl+Shift on R..P (anywhere),
+    // Shift on F..; (this square). Each press moves to the next type, then
+    // back to the whole kind.
+    if ((one && ctrl && shift) || (all && shift && !ctrl)) {
+      cycleTypeInSlot(slot, all, std::string(one ? "type*" : "type") + char('0' + slot));
+      return true;
+    }
     auto ofType = [soldier, slot](Unit u) { return soldier(u) && soldierSlot(u->getType()) == slot; };
     const std::string what = ctx_.t("SLOT_" + std::to_string(slot));
     if (one && !ctrl) controlOne(dir, std::string(1, char(vk)), ofType, false, what);
