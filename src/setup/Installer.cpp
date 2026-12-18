@@ -11,6 +11,7 @@
 #include <system_error>
 
 #include "../core/ChkInfo.h"
+#include "../core/Crc32.h"
 #include "../core/IsoImage.h"
 #include "../platform/Download.h"
 #include "../platform/Launcher.h"
@@ -732,6 +733,150 @@ const char* const kPatchTargets[] = {
 };
 }  // namespace
 
+namespace {
+// BW-1161 updates these from the CD file by a small difference patch. Its
+// patch entries give the original's size and a CRC-32; logged for
+// comparison with the files BlindCraft placed.
+struct DeltaSource {
+  const char* name;
+  int64_t size;
+  uint32_t crc;
+};
+const DeltaSource kDeltaSources[] = {
+    {"battle.snp", 282878, 0x6b8f7726u},
+    {"standard.snp", 98794, 0x95ed9df4u},
+};
+
+bool fileCrc32(const std::string& path, uint32_t& crc, int64_t& size) {
+  FILE* f = nullptr;
+  if (_wfopen_s(&f, widen(path).c_str(), L"rb") != 0 || !f) return false;
+  std::vector<unsigned char> buf(1 << 16);
+  crc = 0;
+  size = 0;
+  size_t n = 0;
+  while ((n = std::fread(buf.data(), 1, buf.size(), f)) > 0) {
+    crc = crc32(buf.data(), n, crc);
+    size += static_cast<int64_t>(n);
+  }
+  const bool ok = !std::ferror(f);
+  std::fclose(f);
+  return ok;
+}
+
+std::string hex32(uint32_t v) {
+  char b[12];
+  std::snprintf(b, sizeof b, "%08x", v);
+  return b;
+}
+
+bool samePath(std::string a, std::string b) {
+  auto norm = [](std::string& p) {
+    while (!p.empty() && (p.back() == '\\' || p.back() == '/')) p.pop_back();
+    p = toLower(p);
+  };
+  norm(a);
+  norm(b);
+  return a == b;
+}
+
+std::string machineInstallPath() {
+  HKEY key = nullptr;
+  if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Blizzard Entertainment\\Starcraft", 0,
+                    KEY_QUERY_VALUE | KEY_WOW64_32KEY, &key) != ERROR_SUCCESS)
+    return {};
+  wchar_t buf[MAX_PATH + 1] = {};
+  DWORD type = 0, bytes = sizeof(buf) - sizeof(wchar_t);
+  std::string out;
+  if (RegQueryValueExW(key, L"InstallPath", nullptr, &type, reinterpret_cast<BYTE*>(buf), &bytes) == ERROR_SUCCESS &&
+      (type == REG_SZ || type == REG_EXPAND_SZ))
+    out = narrow(buf);
+  RegCloseKey(key);
+  return out;
+}
+}  // namespace
+
+bool Installer::ensureMachineInstallPath(const std::string& dir) {
+  const std::string current = machineInstallPath();
+  log("Machine-wide InstallPath: " + (current.empty() ? std::string("not set") : current));
+  if (samePath(current, dir)) return true;
+
+  // Already an administrator, or under Wine: write it directly.
+  HKEY key = nullptr;
+  if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Blizzard Entertainment\\Starcraft", 0, nullptr, 0,
+                      KEY_SET_VALUE | KEY_WOW64_32KEY, nullptr, &key, nullptr) == ERROR_SUCCESS) {
+    auto put = [&](const wchar_t* name, const std::string& value) {
+      const std::wstring w = widen(value);
+      RegSetValueExW(key, name, 0, REG_SZ, reinterpret_cast<const BYTE*>(w.c_str()),
+                     static_cast<DWORD>((w.size() + 1) * sizeof(wchar_t)));
+    };
+    put(L"InstallPath", dir);
+    put(L"Program", joinPath(dir, "StarCraft.exe"));
+    RegCloseKey(key);
+    log("Wrote machine-wide InstallPath directly");
+    return samePath(machineInstallPath(), dir);
+  }
+
+  if (dir.find('"') != std::string::npos || !isAscii(dir)) return false;
+  const int c = ask(ctx_.t("REG_QUESTION", {dir}), {ctx_.t("REG_ALLOW"), ctx_.t("REG_SKIP")});
+  if (c != 0) {
+    log("Machine-wide InstallPath: skipped by the player");
+    return false;
+  }
+  // One permission prompt: Windows' own reg.exe imports a small .reg file.
+  wchar_t tmp[MAX_PATH + 1] = {};
+  const DWORD n = GetTempPathW(MAX_PATH, tmp);
+  const std::string tdir = joinPath(n ? narrow(std::wstring(tmp, n)) : exeDir(), "BlindCraft");
+  std::error_code ec;
+  fs::create_directories(pathFromUtf8(tdir), ec);
+  const std::string regPath = joinPath(tdir, "starcraft-installpath.reg");
+  auto esc = [](std::string v) {
+    std::string o;
+    for (char ch : v) o += ch == '\\' ? std::string("\\\\") : std::string(1, ch);
+    return o;
+  };
+  const std::string text = "Windows Registry Editor Version 5.00\r\n\r\n"
+                           "[HKEY_LOCAL_MACHINE\\SOFTWARE\\Blizzard Entertainment\\Starcraft]\r\n"
+                           "\"InstallPath\"=\"" + esc(dir) + "\"\r\n"
+                           "\"Program\"=\"" + esc(joinPath(dir, "StarCraft.exe")) + "\"\r\n";
+  {
+    const std::wstring w = L"\xFEFF" + widen(text);
+    FILE* f = nullptr;
+    if (_wfopen_s(&f, widen(regPath).c_str(), L"wb") != 0 || !f) return false;
+    std::fwrite(w.data(), sizeof(wchar_t), w.size(), f);
+    std::fclose(f);
+  }
+  const std::wstring params = L"import \"" + widen(regPath) + L"\" /reg:32";
+  SHELLEXECUTEINFOW sei{};
+  sei.cbSize = sizeof(sei);
+  sei.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+  sei.lpVerb = L"runas";
+  sei.lpFile = L"reg.exe";
+  sei.lpParameters = params.c_str();
+  sei.nShow = SW_HIDE;
+  ctx_.say("REG_RUNNING");
+  if (!ShellExecuteExW(&sei) || !sei.hProcess) {
+    const DWORD err = GetLastError();
+    DeleteFileW(widen(regPath).c_str());
+    log("reg import not started: " + winErrorText(err));
+    ctx_.audio.error();
+    ctx_.say("REG_FAILED", {winErrorText(err)});
+    return false;
+  }
+  while (WaitForSingleObject(sei.hProcess, 100) == WAIT_TIMEOUT) in_.pump();
+  DWORD code = 1;
+  GetExitCodeProcess(sei.hProcess, &code);
+  CloseHandle(sei.hProcess);
+  DeleteFileW(widen(regPath).c_str());
+  const bool ok = samePath(machineInstallPath(), dir);
+  log("reg import exit code " + std::to_string(code) + "; machine-wide InstallPath now " +
+      (ok ? "set" : "still not set"));
+  if (!ok) {
+    ctx_.audio.error();
+    ctx_.say("REG_FAILED", {"exit code " + std::to_string(code)});
+  }
+  return ok;
+}
+
 void Installer::preparePatchTargets(const std::string& dir) {
   ctx_.say("INSTALL_PREPARING_PATCH");
   std::set<std::string> placed;
@@ -804,6 +949,17 @@ void Installer::preparePatchTargets(const std::string& dir) {
     if (!placed.count(toLower(target)))
       log(std::string("Patch prep: ") + target +
           (fileExists(joinPath(dir, target)) ? " kept as it was (not found on the CDs)" : " is on neither CD"));
+  for (const DeltaSource& d : kDeltaSources) {
+    uint32_t crc = 0;
+    int64_t size = 0;
+    if (!fileCrc32(joinPath(dir, d.name), crc, size)) {
+      log(std::string("Patch prep: can't read ") + d.name);
+      continue;
+    }
+    log(std::string("Patch prep: ") + d.name + " is " + std::to_string(size) + " bytes, CRC-32 " + hex32(crc) +
+        "; the patch's entry: " + std::to_string(d.size) + " bytes, CRC field " + hex32(d.crc) +
+        (size == d.size && crc == d.crc ? " (match)" : ""));
+  }
 }
 
 bool Installer::patch(const std::string& dir) {
@@ -844,6 +1000,10 @@ bool Installer::patch(const std::string& dir) {
     if (c != 1) return false;
   }
   preparePatchTargets(dir);
+  // Blizzard's updater finds loose game files through the machine-wide
+  // InstallPath that a real install writes; BlindCraft only wrote the
+  // per-user one.
+  ensureMachineInstallPath(dir);
   if (!runPatcher(patchPath, dir)) return false;
   const ExeVersion v = starCraftVersions(dir);
   const std::string version = v.product;

@@ -15,6 +15,7 @@
 #include "core/Config.h"
 #include "core/Direction.h"
 #include "core/EventBatcher.h"
+#include "core/Crc32.h"
 #include "core/IniFile.h"
 #include "core/IsoImage.h"
 #include "core/Lang.h"
@@ -337,6 +338,14 @@ static void testIni() {
   CHECK_EQ(iniSet(both, "config", {{"shared_memory", "ON"}}), both);
 }
 
+void testCrc32() {
+  const char* text = "123456789";
+  CHECK_EQ(crc32(text, 9), 0xCBF43926u);
+  // In two pieces gives the same result.
+  CHECK_EQ(crc32(text + 4, 5, crc32(text, 4)), 0xCBF43926u);
+  CHECK_EQ(crc32("", 0), 0u);
+}
+
 int main() {
   testText();
   testLang();
@@ -349,6 +358,7 @@ int main() {
   testIso();
   testChk();
   testIni();
+  testCrc32();
   std::printf("%d checks, %d failures\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;
 }

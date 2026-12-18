@@ -2,6 +2,19 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.11
+
+- **The machine-wide game location.** A real StarCraft install records the game
+  folder in a Windows setting for the whole computer
+  (`HKLM\SOFTWARE\Blizzard Entertainment\Starcraft\InstallPath`). BlindCraft
+  only wrote the per-user one, and Blizzard's updater appears to need the
+  machine-wide one to find loose files such as `battle.snp`. Before patching,
+  BlindCraft now sets it if it's missing or different, using Windows' own
+  registry tool. Windows asks for permission once, and you can skip it.
+- **Checksums in the log.** `BlindCraft.log` now records the size and CRC-32
+  of `battle.snp` and `standard.snp` next to what the patch's own entries
+  expect, so a wrong CD file is easy to tell apart from a lookup problem.
+
 ## v0.1.0-alpha.10
 
 - **Finds files the CD archives don't name.** Some files on the CDs (such as
