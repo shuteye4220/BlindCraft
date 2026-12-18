@@ -165,6 +165,7 @@ CODEPAGE_UTF8=Windows is set to use UTF-8 for programs that aren't Unicode. Star
 CODEPAGE_MULTIBYTE=Windows' language for programs that aren't Unicode uses code page {0}, a multi-byte one. StarCraft then looks for Asian-language font files that English StarCraft doesn't have, and stops with a Data File Error about font\font.gid. To fix it: press Windows+R, type intl.cpl and press Enter. Go to the Administrative tab, choose Change system locale, pick English (Canada) or English (United States), press OK and restart Windows.
 CODEPAGE_START_ANYWAY=Start StarCraft anyway
 CODEPAGE_STOP=Don't start it now
+DATA_ADDED=Added {0} Brood War data files the game needs at start.
 FONTS_ADDED=Added {0} missing font files from your CDs to the game data.
 INSTALL_PREPARING_PATCH=Putting the CD versions of the files the patch updates in place.
 INSTALL_PATCHING=Running Blizzard's patch. It works in two steps and can take a few minutes. If Windows asks for permission, choose Yes. BlindCraft reads its windows out; press Enter in them if they ask.

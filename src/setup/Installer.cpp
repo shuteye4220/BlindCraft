@@ -1454,10 +1454,81 @@ void Installer::repairMissingFonts(const std::string& scDir) {
   fs::remove_all(pathFromUtf8(temp), ec);
 }
 
+// StarCraft 1.16.1 loads arr\mapdata.dat at start through a table that
+// wants exactly 65 entries of 4 bytes (init.cpp, descriptor at 0x512ba0);
+// any other size stops it with "Data File Error ... the command length is
+// incorrect". At that point only StarDat.mpq and patch_rt.mpq are open
+// (BrooDat.mpq comes later), and StarDat.mpq from the StarCraft CD holds
+// the shorter original list. Brood War's copy goes into patch_rt.mpq.
+void Installer::repairStartupData(const std::string& scDir) {
+  struct Fixed {
+    const char* name;
+    int64_t size;
+  };
+  // size -1: no fixed size, but it must match the .dat, so take Brood War's.
+  static const Fixed kFixed[] = {{"arr\\mapdata.dat", 65 * 4}, {"arr\\mapdata.tbl", -1}};
+  const std::string patchRt = joinPath(scDir, "patch_rt.mpq");
+  std::vector<std::pair<std::string, std::string>> add;
+  std::error_code ec;
+  const std::string temp = joinPath(scDir, "bc-data.tmp");
+  for (const Fixed& f : kFixed) {
+    // What StarCraft would get at start: patch_rt.mpq first, then StarDat.mpq.
+    int64_t seen = -1;
+    std::string sizes;
+    for (const char* a : {"patch_rt.mpq", "StarDat.mpq", "BrooDat.mpq"}) {
+      MpqArchive m;
+      if (!m.open(joinPath(scDir, a)) || !m.has(f.name)) {
+        sizes += std::string(" ") + a + "=none";
+        continue;
+      }
+      const int64_t size = m.size(f.name);
+      sizes += std::string(" ") + a + "=" + std::to_string(size);
+      if (seen < 0 && std::string(a) != "BrooDat.mpq") seen = size;
+    }
+    log(std::string("Startup data: ") + f.name + " sizes:" + sizes + "; StarCraft needs " + std::to_string(f.size));
+    bool inPatchRt = false;
+    {
+      MpqArchive m;
+      inPatchRt = m.open(patchRt) && m.has(f.name);
+    }
+    if (f.size >= 0 ? seen == f.size : inPatchRt) continue;
+    bool found = false;
+    for (const char* a : {"BrooDat.mpq", "StarDat.mpq"}) {
+      MpqArchive m;
+      if (!m.open(joinPath(scDir, a)) || !m.has(f.name) || (f.size >= 0 && m.size(f.name) != f.size)) continue;
+      if (f.size < 0 && std::string(a) != "BrooDat.mpq") continue;
+      fs::create_directories(pathFromUtf8(temp), ec);
+      const std::string out = joinPath(temp, std::to_string(add.size()) + ".bin");
+      if (m.extract(f.name, out, nullptr)) {
+        log(std::string("Startup data: adding ") + f.name + " from " + a + " to patch_rt.mpq");
+        add.push_back({out, f.name});
+        found = true;
+        break;
+      }
+    }
+    if (!found) log(std::string("Startup data: no suitable ") + f.name + " in BrooDat.mpq or StarDat.mpq");
+  }
+  if (!add.empty()) {
+    const std::string backup = patchRt + ".before-data";
+    if (!fileExists(backup)) CopyFileW(widen(patchRt).c_str(), widen(backup).c_str(), TRUE);
+    SetFileAttributesW(widen(patchRt).c_str(), FILE_ATTRIBUTE_NORMAL);
+    std::string error;
+    if (addFilesToArchive(patchRt, add, error)) {
+      log("Startup data: added " + std::to_string(add.size()) + " files to patch_rt.mpq");
+      ctx_.say("DATA_ADDED", {arg(static_cast<int>(add.size()))});
+    } else {
+      log("Startup data: " + error);
+    }
+  }
+  for (const auto& entry : add) DeleteFileW(widen(entry.first).c_str());
+  fs::remove_all(pathFromUtf8(temp), ec);
+}
+
 bool Installer::prepareLaunch(const std::string& scDir) {
   logPath_ = joinPath(exeDir(), "BlindCraft.log");
   logArchiveInventory(scDir);
   repairMissingFonts(scDir);
+  repairStartupData(scDir);
 
   // With a multi-byte Windows code page (most often Windows 11's "Beta: Use
   // Unicode UTF-8 for worldwide language support"), StarCraft looks for

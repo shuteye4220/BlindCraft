@@ -73,6 +73,7 @@ class Installer {
   void restoreRevertArchive(const std::string& dir);
   void logArchiveInventory(const std::string& scDir);
   void repairMissingFonts(const std::string& scDir);
+  void repairStartupData(const std::string& scDir);
   void speakDialogs(const std::vector<DWORD>& pids);
   bool installBwapi(const std::string& dir);
   bool installVcRuntime();

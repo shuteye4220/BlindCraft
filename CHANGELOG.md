@@ -2,6 +2,17 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.18
+
+- **"Data File Error ... arr\\mapdata.dat ... command length is incorrect".**
+  StarCraft 1.16.1 loads `arr\\mapdata.dat` at start and needs exactly 260
+  bytes (65 campaign maps), but at that point it has only opened `StarDat.mpq`
+  (from the StarCraft CD, with the shorter original list) and `patch_rt.mpq`.
+  BlindCraft now logs the file's size in each archive and, if StarCraft would
+  get the wrong one, copies Brood War's 260-byte version from `BrooDat.mpq`
+  into `patch_rt.mpq` (original kept as `patch_rt.mpq.before-data`), with
+  the matching `arr\\mapdata.tbl` of map names.
+
 ## v0.1.0-alpha.17
 
 - **font.gid and font.clh.** These aren't on the CDs: Blizzard's CD installer
