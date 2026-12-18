@@ -16,7 +16,7 @@ jobs:
           git clone --depth 1 --branch v9.40 https://github.com/ladislav-zezula/StormLib.git stormlib
           cmake -S stormlib -B stormlib/build -DCMAKE_BUILD_TYPE=Release -DSTORM_SKIP_INSTALL=ON -DSTORM_USE_BUNDLED_LIBRARIES=ON -DBUILD_SHARED_LIBS=OFF >/dev/null
           cmake --build stormlib/build -j4 >/dev/null
-          g++ -O2 -std=c++17 tools/mpqinspect.cpp -Istormlib/src stormlib/build/libstorm.a -lz -lbz2 -o mpqinspect
+          g++ -O2 -std=c++17 tools/mpqinspect.cpp -Istormlib/src stormlib/build/libstorm.a -o mpqinspect
           pip install -q unicorn pefile
       - name: StarCraft 1.16.1 from the patch
         run: |
