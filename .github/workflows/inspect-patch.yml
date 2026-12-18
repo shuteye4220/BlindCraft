@@ -29,19 +29,21 @@ jobs:
           sudo apt-get install -y -qq radare2 >/dev/null 2>&1 || true
           mkdir -p x && ./mpqinspect BW-1161.exe -x x
           tail -c +25 x/File00000345.xxx > sc.exe
-          echo "==== registry-looking strings"
-          strings -a -n 3 sc.exe | grep -n -i -E '^(music|sfx|speed|unit ?speech|unit ?notice|tip|intro|mscroll|kscroll|trigtext|cdkey|sound|volume|.*music.*|.*sfx.*)$' | head -60
-          echo "==== xrefs to music/sfx strings"
-          for s in music sfx; do
-            r2 -q -c "aaa; / $s\\x00; " sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | head -10
+          echo "==== settings strings"
+          r2 -q -c "izz~unitspeech,trigtext,kscroll,mscroll,sfx,music,intro,tip" sc.exe 2>/dev/null | grep -v '\\' | head -20
+          echo "==== raw table bytes around the names"
+          r2 -q -c "px 0x140 @ 0x505c40" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g'
+          echo "==== who points at the name block (dword search)"
+          for a in $(r2 -q -c "izz~unitspeech,music,sfx" sc.exe 2>/dev/null | grep -v '\\' | awk '{print $3}'); do
+            le=$(python3 -c "import struct,sys;print(struct.pack('<I',int('$a',16)).hex())")
+            echo "-- $a ($le)"
+            r2 -q -c "/x $le" sc.exe 2>/dev/null | head -5
+            r2 -q -e asm.bytes=false -c "aaa; axt @ $a" sc.exe 2>/dev/null | head -5
           done
-          for a in $(r2 -q -c "izz~music,sfx" sc.exe 2>/dev/null | awk '{print $3}' | head -8); do
-            echo "==== axt $a"
-            r2 -q -e asm.bytes=false -c "aaa; axt @ $a" sc.exe 2>/dev/null | head -10
-            for f in $(r2 -q -c "aaa; axt @ $a" sc.exe 2>/dev/null | grep -o 'fcn\.[0-9a-f]*' | sort -u | head -3); do
-              echo "---- $f"
-              r2 -q -e asm.bytes=false -e asm.comments=false -e asm.lines=false -e asm.flags=false -c "aaa; pdf @ $f" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -v '^;\|int3' | cut -c1-100 | head -120
-            done
+          echo "==== functions that touch the settings table"
+          for f in $(for a in $(r2 -q -c "izz~unitspeech,music" sc.exe 2>/dev/null | grep -v '\\' | awk '{print $3}'); do r2 -q -c "aaa; axt @ $a" sc.exe 2>/dev/null; done | grep -o 'fcn\.[0-9a-f]*' | sort -u | head -4); do
+            echo "---- $f"
+            r2 -q -e asm.bytes=false -e asm.comments=false -e asm.lines=false -e asm.flags=false -c "aaa; pdf @ $f" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -v '^;\|int3' | cut -c1-110 | head -160
           done
           exit 0
           for f in fcn.004818c0 fcn.004816b0 fcn.0042ae90 fcn.0044e550 fcn.0040c7b0 fcn.0040c7bd fcn.0040c7df fcn.00485980; do
