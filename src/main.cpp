@@ -103,7 +103,17 @@ bool connect(Context& ctx, KeyWindow& in, HANDLE ownProcess) {
   ctx.say("WAITING_FOR_STARCRAFT");
   const uint64_t start = nowMs();
   uint64_t lastHint = start;
+  std::vector<std::string> seen;  // StarCraft's message boxes, logged once each
+  const DWORD pid = ownProcess ? GetProcessId(ownProcess) : 0;
   while (!BWAPI::BWAPIClient.connect()) {
+    if (pid) {
+      for (const auto& t : windowTextsOf({pid})) {
+        // Only dialogs with something to say, not the game window itself.
+        if (t.size() < 40 || std::find(seen.begin(), seen.end(), t) != seen.end() || seen.size() >= 20) continue;
+        seen.push_back(t);
+        appendToLog(exeDir(), "StarCraft window: " + t);
+      }
+    }
     if (ownProcess && WaitForSingleObject(ownProcess, 0) == WAIT_OBJECT_0) {
       ctx.say("STARCRAFT_EXITED");
       return false;

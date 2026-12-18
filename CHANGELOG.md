@@ -2,6 +2,15 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.13
+
+- **Diagnosing "Data File Error ... font\\font.gid".** Before each launch,
+  `BlindCraft.log` now lists each game archive (`StarDat.mpq`, `BrooDat.mpq`,
+  `patch_rt.mpq`, `StarCraft.mpq`, `BroodWar.mpq`): its size, whether it
+  opens, and which of the files StarCraft reads first it holds.
+- **StarCraft's error boxes are logged** while BlindCraft waits for the game,
+  not only while BWAPI loads, so an error's exact text ends up in the log.
+
 ## v0.1.0-alpha.12
 
 - **The real reason the patch failed.** Reading Blizzard's updater

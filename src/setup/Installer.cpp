@@ -1273,8 +1273,38 @@ bool Installer::checkVersion(const std::string& scDir) {
   }
 }
 
+void Installer::logArchiveInventory(const std::string& scDir) {
+  // Which of the game's archives hold the files StarCraft reads first, so a
+  // "Data File Error" can be traced to the archive that lacks the file.
+  static const char* const kArchives[] = {"StarDat.mpq", "BrooDat.mpq", "patch_rt.mpq", "StarCraft.mpq", "BroodWar.mpq"};
+  static const char* const kProbes[] = {"font\\font.gid", "font\\font.clu", "font\\font8.fnt", "font\\font16.fnt",
+                                        "font\\font16x.fnt", "rez\\gluCmpgn.bin", "arr\\units.dat", "glue\\title\\title.pcx",
+                                        "tileset\\badlands.cv5", "unit\\terran\\marine.grp"};
+  for (const char* name : kArchives) {
+    const std::string path = joinPath(scDir, name);
+    std::error_code ec;
+    const auto size = fs::file_size(pathFromUtf8(path), ec);
+    if (ec) {
+      log(std::string("Archive ") + name + ": not there");
+      continue;
+    }
+    MpqArchive mpq;
+    if (!mpq.open(path)) {
+      log(std::string("Archive ") + name + ": " + std::to_string(size) + " bytes, can't be opened");
+      continue;
+    }
+    std::string has;
+    for (const char* probe : kProbes)
+      if (mpq.has(probe)) has += std::string(has.empty() ? "" : ", ") + probe;
+    log(std::string("Archive ") + name + ": " + std::to_string(size) + " bytes, " +
+        std::to_string(mpq.list({}).size()) + " named and " + std::to_string(mpq.unnamed().size()) +
+        " unnamed files; has " + (has.empty() ? std::string("none of the checked files") : has));
+  }
+}
+
 bool Installer::prepareLaunch(const std::string& scDir) {
   logPath_ = joinPath(exeDir(), "BlindCraft.log");
+  logArchiveInventory(scDir);
   const std::string dll = joinPath(joinPath(scDir, "bwapi-data"), "BWAPI.dll");
   if (!fileExists(dll)) {
     const std::string bundled = joinPath(joinPath(exeDir(), "bwapi-data"), "BWAPI.dll");
