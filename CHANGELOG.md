@@ -2,6 +2,14 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.27
+
+- **Soldier keys no longer move around.** R to P (and F to ;) each mean one
+  kind of unit for every race: R basic infantry (Marine, Zealot, Zergling),
+  T second infantry (Firebat, Dragoon, Hydralisk, Lurker), Y special units
+  and spellcasters, U heavy ground, I light air, O heavy air, P transports
+  and detectors. Before, they followed the order your units first appeared.
+
 ## v0.1.0-alpha.26
 
 - **F9 tells you how defensible your base is.** It works out your main base

@@ -180,7 +180,7 @@ class Session {
   void controlOne(int dir, const std::string& key, const UnitPred& pred, bool local, const std::string& what);
   void controlAll(const UnitPred& pred, bool local, const std::string& what);
   bool isSoldier(BWAPI::Unit u) const;
-  void refreshSoldierSlots();
+  static int soldierSlot(BWAPI::UnitType t);
   std::vector<MenuItem> currentOrders();
   void cycleOrder(int dir);
   void runOrder(bool queue, bool previous);
@@ -252,7 +252,6 @@ class Session {
   BWAPI::Unit target_ = nullptr;
   std::string controlKey_;  // which Q/W/E/R... key the cycle below belongs to
   size_t controlIndex_ = 0;
-  std::vector<BWAPI::UnitType> soldierSlots_;  // R..P, in the order types appear
   std::string orderKey_;      // the order A last chose (its label before the first comma)
   std::string lastRunOrder_;  // for Alt+R / Alt+G
   bool queueNext_ = false;    // Shift+Enter: queue the order

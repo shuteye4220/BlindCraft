@@ -269,16 +269,33 @@ bool Session::isSoldier(Unit u) const {
          !isClutter(t);
 }
 
-// R..P mean "your first soldier type, your second..." in the order your
-// soldier types first appeared this game, like SoundRTS's soldier1..7.
-void Session::refreshSoldierSlots() {
-  Player me = Broodwar->self();
-  if (!me) return;
-  std::vector<Unit> own(me->getUnits().begin(), me->getUnits().end());
-  std::sort(own.begin(), own.end(), [](Unit a, Unit b) { return a->getID() < b->getID(); });
-  for (Unit u : own)
-    if (isSoldier(u) && std::find(soldierSlots_.begin(), soldierSlots_.end(), u->getType()) == soldierSlots_.end())
-      soldierSlots_.push_back(u->getType());
+// R..P: each key is one kind of soldier, the same for every race, so the
+// keys never move around: 0 basic infantry, 1 second infantry, 2 special
+// units and spellcasters, 3 heavy ground, 4 light air, 5 heavy air,
+// 6 transports and detectors. docs/KEYS.md has the table.
+int Session::soldierSlot(UnitType t) {
+  using namespace UnitTypes;
+  static const std::map<int, int> slots = {
+      {Terran_Marine, 0}, {Protoss_Zealot, 0}, {Zerg_Zergling, 0},
+      {Terran_Firebat, 1}, {Protoss_Dragoon, 1}, {Zerg_Hydralisk, 1}, {Zerg_Lurker, 1},
+      {Terran_Medic, 2}, {Terran_Ghost, 2}, {Protoss_High_Templar, 2}, {Protoss_Dark_Templar, 2},
+      {Protoss_Dark_Archon, 2}, {Zerg_Defiler, 2}, {Zerg_Queen, 2}, {Zerg_Infested_Terran, 2},
+      {Terran_Vulture, 3}, {Terran_Siege_Tank_Tank_Mode, 3}, {Terran_Siege_Tank_Siege_Mode, 3},
+      {Terran_Goliath, 3}, {Protoss_Reaver, 3}, {Protoss_Archon, 3}, {Zerg_Ultralisk, 3},
+      {Terran_Wraith, 4}, {Terran_Valkyrie, 4}, {Protoss_Scout, 4}, {Protoss_Corsair, 4},
+      {Zerg_Mutalisk, 4}, {Zerg_Scourge, 4},
+      {Terran_Battlecruiser, 5}, {Protoss_Carrier, 5}, {Protoss_Arbiter, 5}, {Zerg_Guardian, 5},
+      {Zerg_Devourer, 5},
+      {Terran_Dropship, 6}, {Terran_Science_Vessel, 6}, {Protoss_Shuttle, 6}, {Protoss_Observer, 6},
+      {Zerg_Overlord, 6},
+  };
+  auto it = slots.find(t.getID());
+  if (it != slots.end()) return it->second;
+  // Campaign heroes and anything else: by what it is.
+  if (t.isFlyer()) return (t.isDetector() || t.spaceProvided() > 0) ? 6 : (t.supplyRequired() >= 8 ? 5 : 4);
+  if (t.isSpellcaster() || (t.groundWeapon() == WeaponTypes::None && t.airWeapon() == WeaponTypes::None)) return 2;
+  if (t.size() == UnitSizeTypes::Large || t.isMechanical()) return 3;
+  return t.groundWeapon().maxRange() > 32 ? 1 : 0;
 }
 
 void Session::controlOne(int dir, const std::string& key, const UnitPred& pred, bool local, const std::string& what) {
@@ -588,15 +605,8 @@ bool Session::rtsKey(const KeyEvent& k) {
     const bool one = vk == kOne[slot], all = vk == kAll[slot];
     if (!one && !all) continue;
     if (alt) return false;
-    refreshSoldierSlots();
-    if (static_cast<size_t>(slot) >= soldierSlots_.size()) {
-      ctx_.audio.error();
-      ctx_.say("NO_SOLDIER_TYPE", {arg(slot + 1)});
-      return true;
-    }
-    const UnitType t = soldierSlots_[static_cast<size_t>(slot)];
-    auto ofType = [soldier, t](Unit u) { return soldier(u) && u->getType() == t; };
-    const std::string what = d_.counted(t, 2);
+    auto ofType = [soldier, slot](Unit u) { return soldier(u) && soldierSlot(u->getType()) == slot; };
+    const std::string what = ctx_.t("SLOT_" + std::to_string(slot));
     if (one && !ctrl) controlOne(dir, std::string(1, char(vk)), ofType, false, what);
     else controlAll(ofType, all && !ctrl, what);
     return true;

@@ -73,10 +73,10 @@ your square, which square it's on.
 | E | Workers, one by one |
 | Alt+E or ' (apostrophe) | Idle workers, one by one |
 | Ctrl+E / Ctrl+Alt+E | All workers / all idle workers at once |
-| R T Y U I O P | Your 1st to 7th soldier type, one by one. Types are numbered in the order they first appeared this game (Zealot first, then Dragoon...). |
-| Ctrl+R ... Ctrl+P | All soldiers of that type, anywhere |
+| R T Y U I O P | One soldier of a kind, one by one (table below) |
+| Ctrl+R ... Ctrl+P | All soldiers of that kind, anywhere |
 | D / Alt+D | All workers / idle workers on the square |
-| F G H J K L ; | All soldiers of type 1 to 7 on the square (Ctrl: anywhere) |
+| F G H J K L ; | All soldiers of that kind on the square (Ctrl: anywhere) |
 | S / Ctrl+S | All soldiers on the square / anywhere |
 | Shift+S or Alt+S | Workers and soldiers on the square (Ctrl: anywhere) |
 | 1 / Ctrl+1 | Everything of the types you command, on the square / anywhere |
@@ -84,6 +84,22 @@ your square, which square it's on.
 | Ctrl+6 to 9 | Save who you command as a group |
 | Shift+6 to 9 | Add them to a group |
 | 6 to 9 | Command a group; twice quickly to go to it |
+
+The soldier keys always mean the same kind of unit, whatever race you play
+and whatever you built first:
+
+| Key (one by one) | Key (all on the square) | Kind | Terran | Protoss | Zerg |
+|---|---|---|---|---|---|
+| R | F | basic infantry | Marine | Zealot | Zergling |
+| T | G | second infantry | Firebat | Dragoon | Hydralisk, Lurker |
+| Y | H | special units and spellcasters | Medic, Ghost | High Templar, Dark Templar, Dark Archon | Defiler, Queen, Infested Terran |
+| U | J | heavy ground | Vulture, Siege Tank, Goliath | Reaver, Archon | Ultralisk |
+| I | K | light air | Wraith, Valkyrie | Scout, Corsair | Mutalisk, Scourge |
+| O | L | heavy air | Battlecruiser | Carrier, Arbiter | Guardian, Devourer |
+| P | ; | transports and detectors | Dropship, Science Vessel | Shuttle, Observer | Overlord |
+
+Campaign heroes and other special units go by what they are (flying
+transport or detector, spellcaster, large, ranged).
 
 ### Orders
 
