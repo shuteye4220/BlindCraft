@@ -2,6 +2,17 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.17
+
+- **font.gid and font.clh.** These aren't on the CDs: Blizzard's CD installer
+  makes them, encrypted, from the CD key and owner name you type during setup
+  (font.gid holds the CD key). StarCraft 1.16.1 needs both files at start, but
+  only decodes them when it needs the key, for example for Battle.net. A file
+  that doesn't decode just counts as "no key". BlindCraft now adds a
+  placeholder for each to `patch_rt.mpq`, which is enough for single-player
+  and LAN games.
+- `font.ccd` (setup data) is no longer copied.
+
 ## v0.1.0-alpha.16
 
 - **Font search under the CDs' own names.** The CD archives keep the fonts as

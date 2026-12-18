@@ -1307,8 +1307,17 @@ namespace {
 // Fonts StarCraft 1.16.1 loads from its archives right after opening them
 // (gamedata.cpp/grid.cpp: "font\%s.gid"; font.cpp: "font\%s.fnt" for
 // font8..font16x), without a language tag. The rest are added when found.
-const char* const kFontsRequired[] = {"font.gid", "font8.fnt", "font10.fnt", "font14.fnt", "font16.fnt", "font16x.fnt"};
-const char* const kFontsOptional[] = {"font12.fnt", "font32.fnt", "font50.fnt", "font.clh", "font.ccd"};
+const char* const kFontsRequired[] = {"font.gid",   "font.clh",   "font8.fnt",  "font10.fnt",
+                                      "font14.fnt", "font16.fnt", "font16x.fnt"};
+const char* const kFontsOptional[] = {"font12.fnt", "font32.fnt", "font50.fnt"};
+// font.gid and font.clh aren't game data: Blizzard's CD installer writes
+// them into StarDat.mpq from the CD key and owner name typed during setup
+// (encrypted). StarCraft 1.16.1 must find both at start (grid.cpp loader,
+// fcn 0x4d9eb0) but only decodes them when it needs the key, e.g. for
+// Battle.net, and treats a file that doesn't decode as "no key" (the check
+// fcn 0x4d9ba0 returns 0; every caller of the key getter tests for that).
+// So without a CD install, a placeholder of each is enough offline.
+const size_t kPlaceholderBytes = 64;
 // Where the CDs keep them: the game's own names, the installer's "files\"
 // copies, and the setup program's copies.
 const char* const kFontFolders[] = {"font\\", "files\\font\\", "setupdat\\font\\"};
@@ -1408,7 +1417,24 @@ void Installer::repairMissingFonts(const std::string& scDir) {
       DeleteFileW(widen(inner).c_str());
     }
   }
-  for (const auto& f : wanted) log("Fonts: font\\" + f + " not found on either CD");
+  for (auto it = wanted.begin(); it != wanted.end();) {
+    if (*it == "font.gid" || *it == "font.clh") {
+      const std::string out = joinPath(temp, std::to_string(add.size()) + ".bin");
+      FILE* f = nullptr;
+      if (_wfopen_s(&f, widen(out).c_str(), L"wb") == 0 && f) {
+        const std::vector<unsigned char> zeros(kPlaceholderBytes, 0);
+        std::fwrite(zeros.data(), 1, zeros.size(), f);
+        std::fclose(f);
+        log("Fonts: font\\" + *it + " is made by Blizzard's CD installer from the CD key; adding a placeholder "
+            "(enough offline; Battle.net would need the real one)");
+        add.push_back({out, "font\\" + *it});
+        it = wanted.erase(it);
+        continue;
+      }
+    }
+    log("Fonts: font\\" + *it + " not found on either CD");
+    ++it;
+  }
 
   if (!add.empty()) {
     const std::string archive = joinPath(scDir, kFontArchive);
