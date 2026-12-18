@@ -15,7 +15,7 @@ int main(int argc, char** argv) {
   }
   HANDLE mpq = nullptr;
   if (!SFileOpenArchive(argv[1], 0, STREAM_FLAG_READ_ONLY, &mpq)) {
-    std::printf("not an MPQ (error %u)\n", GetLastError());
+    std::printf("not an MPQ (error %u)\n", SErrGetLastError());
     return 1;
   }
   for (int i = 2; i + 1 < argc; i += 2)
