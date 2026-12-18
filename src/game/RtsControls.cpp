@@ -85,6 +85,9 @@ void Session::setSquare(int sx, int sy, bool speak) {
   stackIndex_ = 0;
   followCamera();
   ctx_.audio.cursorStep(d_.terrain(cursor_), rowToHz(cursor_.y, mapH_), panOf(cursor_));
+  if (ctx_.config.getBool("build_layer", true) && Broodwar->self() && !Broodwar->isReplay() &&
+      readyTilesInSquare(squareX_, squareY_) > 0)
+    ctx_.audio.buildable(panOf(cursor_));
   if (speak) describeSquare(false);
 }
 
@@ -140,6 +143,8 @@ void Session::describeSquare(bool full) {
   if (!res.empty()) text += ", " + list(res, orderRes);
   if (units.empty()) text += ", " + d_.terrainName(cursor_);
   else if (full) text += ". " + d_.terrainName(cursor_);
+  const std::string build = squareBuildNote(squareX_, squareY_);
+  if (!build.empty()) text += ", " + build;
   if (full) {
     for (Unit u : units) {
       if (isResource(u->getType())) continue;
@@ -383,7 +388,18 @@ void Session::cycleOrder(int dir) {
   else i = (static_cast<size_t>(it - orders.begin()) + orders.size() + static_cast<size_t>(dir)) % orders.size();
   orderKey_ = orderName(orders[i].label);
   ctx_.audio.menuMove();
-  ctx_.sayText(orders[i].label);
+  std::string text = orders[i].label;
+  // Build orders: say straight away whether it fits where you are.
+  const UnitType b = chosenBuilding();
+  if (b != UnitTypes::None && !zoom_ && !target_) {
+    std::string why;
+    text += ". " + (fitOnSquare(b, squareX_, squareY_, &why).isValid() ? ctx_.t("BUILD_FITS_HERE")
+                                                                        : why + ". " + ctx_.t("BUILD_PRESS_B"));
+  } else if (b != UnitTypes::None) {
+    const TilePosition p(cursor_.x - b.tileWidth() / 2, cursor_.y - b.tileHeight() / 2);
+    text += ". " + (Broodwar->canBuildHere(p, b) ? ctx_.t("BUILD_FITS_HERE") : ctx_.t("BUILD_NOT_HERE_NEARBY"));
+  }
+  ctx_.sayText(text);
 }
 
 void Session::runOrder(bool queue, bool previous) {
@@ -607,12 +623,32 @@ bool Session::rtsKey(const KeyEvent& k) {
     return true;
   }
 
+  // ---- building layer
+  if (vk == 'B' && !ctrl && !alt) {
+    findBuildSquare(shift ? -1 : 1);
+    return true;
+  }
+  if (vk == 'N' && !alt) {
+    if (ctrl) {
+      const bool on = !ctx_.config.getBool("build_layer", true);
+      ctx_.config.setBool("build_layer", on);
+      ctx_.saveConfig();
+      ctx_.say(on ? "BUILD_LAYER_ON" : "BUILD_LAYER_OFF");
+    } else {
+      speakBuildStatus();
+    }
+    return true;
+  }
+
   // ---- everything else
   switch (vk) {
     case VK_ESCAPE:
       if (target_) clearTarget();
       else if (zoom_) toggleZoom();
-      else ctx_.speech.stop();
+      else if (chosenBuilding() != UnitTypes::None) {
+        orderKey_.clear();
+        ctx_.say("BUILD_ORDER_CLEARED");
+      } else ctx_.speech.stop();
       return true;
     case VK_F1: rtsHelp(); return true;
     case VK_F2: if (shift) ctx_.speech.previous(); else ctx_.speech.repeatLast(); return true;
@@ -620,7 +656,10 @@ bool Session::rtsKey(const KeyEvent& k) {
     case VK_F4: speakProduction(); return true;
     case VK_F5: ctx_.speech.previous(); return true;
     case VK_F6: ctx_.speech.repeatLast(); return true;
-    case VK_F9: speakEnemies(); return true;
+    case VK_F9:  // like SoundRTS's F9 (objectives): what this game is about
+      if (shift) speakEnemies();
+      else openMapInfo();
+      return true;
     case VK_PAUSE: togglePause(); return true;
     case VK_HOME:
       if (ctrl) {

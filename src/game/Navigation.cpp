@@ -43,6 +43,7 @@ void Session::setCursor(TilePosition p, bool speak, bool sound) {
     ctx_.audio.cursorStep(now, rowToHz(cursor_.y, mapH_), panOf(cursor_));
     auto units = d_.unitsOnTile(cursor_);
     if (!units.empty()) ctx_.audio.objectHere(d_.kindOf(units.front()), panOf(cursor_));
+    if (Broodwar->self() && !Broodwar->isReplay()) buildChime(cursor_);
   }
   if (speak) speakTile(now != before);
 }
@@ -69,6 +70,10 @@ void Session::speakTile(bool terrainChanged) {
     if (terrainChanged) text += ", " + d_.terrainName(cursor_);
   } else if (terrainChanged || ctx_.config.getBool("speak_empty_tiles", false)) {
     text = d_.terrainName(cursor_);
+  }
+  if (ctx_.config.getBool("build_layer", true) && Broodwar->self() && !Broodwar->isReplay()) {
+    const std::string w = buildWord(cursor_);
+    if (!w.empty()) text += (text.empty() ? "" : ", ") + w;
   }
   if (ctx_.config.getBool("speak_coordinates", false)) {
     if (!text.empty()) text += ", ";

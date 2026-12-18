@@ -262,6 +262,13 @@ void Audio::commandOk() {
   if (enabled_) impl_->add(Wave::Triangle, hzOf(79), hzOf(84), 60, 0, 0.2f, 0);
 }
 
+void Audio::buildable(float pan) {
+  // Two quiet high notes a fifth apart, after the step sound so both are heard.
+  if (!enabled_) return;
+  impl_->add(Wave::Sine, hzOf(91), hzOf(91), 45, pan, 0.07f, 35);
+  impl_->add(Wave::Sine, hzOf(98), hzOf(98), 60, pan, 0.06f, 75);
+}
+
 void Audio::playVoice(std::shared_ptr<const std::vector<float>> samples, float pan, float gain) {
   if (!enabled_ || !samples || samples->empty()) return;
   Voice v;

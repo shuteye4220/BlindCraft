@@ -2,6 +2,21 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.21
+
+- **Where can I build?** A building layer for pylon power and creep (and
+  Terran's "not on creep"): a soft chime on squares and tiles where your race
+  can build, spoken changes while moving tile by tile, powered ground or
+  creep counts in square summaries, and Build orders that say at once
+  whether they fit on your square and why not. B finds the nearest square
+  where the chosen building fits, N says what you can build here, Ctrl+N
+  turns the layer off. Enter now uses the best spot on your square.
+- **About this map (F9).** The map author's description, plus an overview
+  worked out from the terrain: size and start locations, where your base is
+  and on what ground, whether the ground is connected or split into islands,
+  how the centre and start locations compare in height, and the nearest
+  bases to expand to with their squares. Enemies seen moved to Shift+F9.
+
 ## v0.1.0-alpha.20
 
 - **Sound RTS controls**, now the default. Arrows move between squares of

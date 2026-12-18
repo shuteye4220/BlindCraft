@@ -54,17 +54,19 @@ ChkInfo parseChk(const std::string& d) {
   if (ownr.size() >= 8)
     for (int i = 0; i < 8; ++i)
       if (static_cast<unsigned char>(ownr[static_cast<size_t>(i)]) == 6) ++info.players;
-  if (sprp.size() >= 2 && str.size() >= 2) {
-    const uint16_t index = u16(sprp, 0);  // 1-based; 0 = no name
+  // SPRP holds two 1-based string numbers (0 = none): name, description.
+  auto lookup = [&](size_t at) -> std::string {
+    if (sprp.size() < at + 2 || str.size() < 2) return {};
+    const uint16_t index = u16(sprp, at);
     const uint16_t count = u16(str, 0);
-    if (index >= 1 && index <= count && 2u + 2u * index <= str.size()) {
-      const uint16_t off = u16(str, 2 * index);
-      if (off < str.size()) {
-        const size_t end = str.find('\0', off);
-        info.name = mapString(str.substr(off, (end == std::string::npos ? str.size() : end) - off));
-      }
-    }
-  }
+    if (index < 1 || index > count || 2u + 2u * index > str.size()) return {};
+    const uint16_t off = u16(str, 2 * index);
+    if (off >= str.size()) return {};
+    const size_t end = str.find('\0', off);
+    return mapString(str.substr(off, (end == std::string::npos ? str.size() : end) - off));
+  };
+  info.name = lookup(0);
+  info.description = lookup(2);
   info.valid = info.version != 0 || !info.name.empty() || info.players > 0;
   return info;
 }

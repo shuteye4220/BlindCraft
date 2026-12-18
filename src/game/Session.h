@@ -100,6 +100,28 @@ class Session {
   void cycleLanguage();
   void writeMissingTranslations();
 
+  // ---- about this map (MapInfo.cpp)
+  void openMapInfo();
+  std::vector<std::string> mapInfoLines();
+  std::vector<std::string> mapInfo_;  // worked out once per match
+
+  // ---- where you can build (BuildLayer.cpp)
+  enum class BuildHere { Yes, NeedsPower, NeedsCreep, OnCreep, Blocked, Unexplored };
+  BuildHere buildHere(BWAPI::TilePosition p) const;
+  // A word for the tile when its build status differs from the last tile's.
+  std::string buildWord(BWAPI::TilePosition p);
+  void buildChime(BWAPI::TilePosition p);
+  int readyTilesInSquare(int sx, int sy) const;
+  BWAPI::UnitType chosenBuilding() const;
+  // Where `type` fits on the square (Invalid if nowhere) and, if nowhere, why.
+  // `builder` (optional) is the worker, which doesn't block its own spot.
+  BWAPI::TilePosition fitOnSquare(BWAPI::UnitType type, int sx, int sy, std::string* why,
+                                  BWAPI::Unit builder = nullptr) const;
+  std::string squareBuildNote(int sx, int sy) const;
+  void findBuildSquare(int dir);
+  void speakBuildStatus();
+  BuildHere lastBuildHere_ = BuildHere::Unexplored;
+
   // ---- Sound RTS controls (RtsControls.cpp), the default scheme
   bool rtsKey(const KeyEvent& k);
   void rtsHelp();

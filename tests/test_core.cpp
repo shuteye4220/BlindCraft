@@ -19,6 +19,7 @@
 #include "core/EventBatcher.h"
 #include "core/Crc32.h"
 #include "core/StarKey.h"
+#include "core/MapOverview.h"
 #include "core/UnitSounds.h"
 #include "core/Wav.h"
 #include "core/IniFile.h"
@@ -293,6 +294,7 @@ static void testChk() {
   ChkInfo info = parseChk(chk);
   CHECK(info.valid);
   CHECK_EQ(info.name, std::string("Lost Temple"));
+  CHECK_EQ(info.description, std::string("A description"));
   CHECK_EQ(info.players, 4);
   CHECK(info.broodWar());
   CHECK_EQ(mapFileName(info, "Map 1"), std::string("(4)Lost Temple.scx"));
@@ -507,6 +509,52 @@ void testUnitSounds() {
   CHECK(!us.load(units, sfx, shortTbl, err));
 }
 
+void testMapOverview() {
+  // 40x20: a big western land (x 0..24) and an island (x 30..39) split by
+  // water at x 25..29. The west has a high-ground plateau in its corner.
+  bc::MapGrid g;
+  g.width = 40;
+  g.height = 20;
+  g.walkable.assign(800, 0);
+  g.level.assign(800, 0);
+  for (int y = 0; y < 20; ++y)
+    for (int x = 0; x < 40; ++x) {
+      const size_t i = static_cast<size_t>(y * 40 + x);
+      if (x < 25 || x >= 30) g.walkable[i] = 1;
+      if (x < 8 && y < 8) g.level[i] = 1;
+    }
+  // A diagonal-only link must still join ground: two tiles touching corners.
+  g.walkable[static_cast<size_t>(19 * 40 + 39)] = 0;
+  g.starts = {{2, 2}, {33, 10}};
+  g.you = 0;
+  for (int i = 0; i < 6; ++i) g.minerals.push_back({1 + i, 7});   // your base's minerals
+  g.geysers.push_back({6, 1});
+  for (int i = 0; i < 5; ++i) g.minerals.push_back({35, 4 + i});  // island start
+  for (int i = 0; i < 4; ++i) g.minerals.push_back({15 + i, 15}); // an expansion
+  g.minerals.push_back({22, 2});                                   // a lone blocker
+  const bc::MapFacts f = bc::analyseMap(g);
+  CHECK_EQ(f.lands.size(), static_cast<size_t>(2));
+  CHECK_EQ(f.lands[0].tiles, 500);  // west, biggest first
+  CHECK_EQ(f.lands[0].starts, 1);
+  CHECK_EQ(f.lands[1].starts, 1);
+  CHECK_EQ(f.yourLand, 0);
+  CHECK_EQ(f.yourLevel, 1);       // your start is on the plateau
+  CHECK_EQ(f.centreLevel, 0);
+  CHECK(f.centreWalkable);        // the centre (20,10) is western ground
+  CHECK_EQ(f.startsOnHigherGround, 1);
+  CHECK_EQ(f.bases.size(), static_cast<size_t>(3));  // the blocker is not a base
+  int starts = 0, expansions = 0;
+  for (const auto& b : f.bases) (b.start >= 0 ? starts : expansions)++;
+  CHECK_EQ(starts, 2);
+  CHECK_EQ(expansions, 1);
+  CHECK_EQ(f.lowPct + f.highPct + f.veryHighPct >= 99, true);
+  // Nonsense input gives no facts rather than a crash.
+  bc::MapGrid bad;
+  bad.width = 10;
+  bad.height = 10;
+  CHECK(bc::analyseMap(bad).lands.empty());
+}
+
 int main() {
   testText();
   testLang();
@@ -523,6 +571,7 @@ int main() {
   testStarKey();
   testWav();
   testUnitSounds();
+  testMapOverview();
   std::printf("%d checks, %d failures\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;
 }

@@ -353,7 +353,12 @@ void Session::placeBuilding(Unit worker, UnitType type) {
         spot = p;
       }
     }
-  } else {
+  } else if (rts_ && !zoom_ && !(target_ && target_->exists())) {
+    // Sound RTS controls on a square: the best spot on the square, else
+    // spiral out from its centre below.
+    spot = fitOnSquare(type, squareX_, squareY_, nullptr, worker);
+  }
+  if (!spot.isValid() && !type.isRefinery()) {
     // Centre the footprint on the cursor, then spiral outwards.
     const TilePosition origin(cursor_.x - type.tileWidth() / 2, cursor_.y - type.tileHeight() / 2);
     for (int r = 0; r <= 12 && !spot.isValid(); ++r) {
@@ -371,7 +376,13 @@ void Session::placeBuilding(Unit worker, UnitType type) {
   }
   if (!spot.isValid()) {
     ctx_.audio.error();
-    ctx_.say("CANNOT_BUILD_NEAR", {d_.name(type)});
+    if (rts_ && !zoom_) {
+      std::string why;
+      fitOnSquare(type, squareX_, squareY_, &why, worker);
+      ctx_.sayText(ctx_.t("BUILD_DOESNT_FIT", {d_.name(type), why}) + ". " + ctx_.t("BUILD_PRESS_B"));
+    } else {
+      ctx_.say("CANNOT_BUILD_NEAR", {d_.name(type)});
+    }
     return;
   }
   if (!worker->build(type, spot)) {

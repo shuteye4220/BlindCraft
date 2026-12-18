@@ -47,6 +47,8 @@ class Audio {
   void select();
   void deselect();
   void commandOk();
+  // Soft chime: you can build on this tile (or square).
+  void buildable(float pan);
   // A recorded sound (mono, 44.1 kHz), e.g. a unit's voice line. Starting
   // one stops the previous one, as StarCraft only lets one unit talk.
   void playVoice(std::shared_ptr<const std::vector<float>> samples, float pan, float gain);

@@ -18,6 +18,7 @@ namespace bc {
 struct ChkInfo {
   bool valid = false;
   std::string name;  // UTF-8, colour codes removed
+  std::string description;  // the scenario description, same treatment
   int players = 0;   // human slots
   int version = 0;
   bool broodWar() const { return version >= 200; }

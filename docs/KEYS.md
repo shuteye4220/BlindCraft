@@ -100,6 +100,32 @@ Building: command a worker (E), go to a square, press A until "Build Pylon"
 and press Enter. BlindCraft finds room near the target or the square's
 centre.
 
+### Building: power, creep and room
+
+Protoss buildings need a Pylon's power (not the Nexus, Pylon or
+Assimilator), Zerg buildings need creep (not the Hatchery or Extractor), and
+Terran buildings can't go on creep. BlindCraft tells you where you can build:
+
+- A soft two-note **chime** plays on a square with ground ready for your race
+  (powered for Protoss, creep for Zerg), and, zoomed in or with the classic
+  keys, on every such tile. Moving tile by tile also says when it changes:
+  "powered", "no power", "creep", "off creep", "can't build".
+- Square summaries add "powered ground 20 tiles" or "creep 14 tiles".
+- Choosing a **Build** order with A says straight away whether it fits on
+  your square, or why not: needs power, needs creep, no room, needs a free
+  geyser. While a Build order is chosen, every square you move to says
+  whether it fits. Escape puts the Build order away.
+
+| Key | What it does |
+|---|---|
+| B | Nearest square (from yours) where the chosen building fits; with no Build order chosen, the nearest square with room to build |
+| Shift+B | The same, nearest your base |
+| N | What you can build here (square, or tile when zoomed in) |
+| Ctrl+N | Building chimes and words off or on (`build_layer` in `blindcraft.ini`) |
+
+Enter puts the building on the best spot of your square; if the square has
+no room it looks up to 12 tiles around.
+
 ### Information
 
 | Key | What it does |
@@ -109,7 +135,8 @@ centre.
 | Space | Who you command |
 | F3 | Game time |
 | F4 | What's in production, idle production buildings |
-| F9 | Enemies seen |
+| F9 | About this map: size, start locations, your base, whether the ground is all connected or split into islands, high and low ground, the nearest bases to expand to, and the map author's own description. One sentence per line: arrows to read, Escape to close. Also in the game menu. |
+| Shift+F9 | Enemies seen |
 | F1 | Help |
 | F2 / F6 | Repeat the last message |
 | F5 / Shift+F2 | Previous messages |
