@@ -34,6 +34,9 @@ jobs:
           addr=$(r2 -q -c 'izz~unable to load file' x/File00000220.exe 2>/dev/null | grep -i "from %s" | head -1 | awk '{print $3}')
           echo "string at $addr"
           r2 -q -c "aaa; axt @ $addr" x/File00000220.exe 2>/dev/null | head
-          echo "==== table fill A"; r2 -q -c "aaa; pd -40 @ 0x40a063; pd 12 @ 0x40a063" x/File00000220.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150
-          echo "==== table fill B"; r2 -q -c "aaa; pd -40 @ 0x40a113; pd 12 @ 0x40a113" x/File00000220.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150
-          echo "==== lookup A at start"; r2 -q -c "aaa; pd -30 @ 0x40a170; pd 30 @ 0x40a170" x/File00000220.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150
+          echo "==== scripts using hdfiles / revert"
+          for t in x/*; do
+            if grep -a -q -i -E '^(hdfiles|revert)|[[:space:]](hdfiles|revert)[[:space:]]' "$t"; then echo "##### $t ($(stat -c %s "$t") bytes)"; tr -d '\r' < "$t" | head -c 6000; echo; fi
+          done
+          echo "==== all command words BNUpdate knows"
+          r2 -q -c 'izz~Invalid' x/File00000220.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | awk '{$1=$2=$3=$4=$5=$6=$7=""; print}' | sort -u | head -60
