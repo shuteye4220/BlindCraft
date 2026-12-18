@@ -31,11 +31,11 @@ jobs:
           tail -c +25 x/File00000345.xxx > sc.exe
           echo "---- strings about the key"
           strings -n 4 -t x sc.exe | grep -i -E 'clh|cdkey|cd key|owner|font\.|\.gid' | head -20
-          echo "---- users of the font.gid buffer 0x51ce5c"
-          r2 -q -c "aaa; axt @ 0x51ce5c" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g'
-          for f in $(r2 -q -c "aaa; axt @ 0x51ce5c" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | awk '{print $1}' | grep '^fcn' | sort -u | head -6); do
-            echo "==== $f"
-            r2 -q -c "aaa; pdf @ $f" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150 | head -90
-            echo "---- callers of $f"
-            r2 -q -c "aaa; axt @ $f" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | head -6
+          echo "==== check fcn.004d9ba0"
+          r2 -q -c "aaa; pdf @ fcn.004d9ba0" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150 | head -60
+          echo "==== rest of the loader fcn.004d9eb0"
+          r2 -q -c "aaa; pdf @ fcn.004d9eb0" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150 | sed -n '30,120p'
+          echo "==== callers of the key getter fcn.004d9cd0, around each call"
+          for a in 0x470a08 0x471d5e 0x472009 0x486161 0x4d3aa5; do
+            echo "== $a"; r2 -q -c "aaa; pd -8 @ $a; pd 10 @ $a" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -E 'str\.|call|test|je |jne ' | cut -c1-150
           done
