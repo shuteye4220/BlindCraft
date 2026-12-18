@@ -40,6 +40,7 @@ void Session::toggleSelect(Unit u) {
   }
   selection_.push_back(u);
   ctx_.audio.select();
+  voiceWhat(u);
   ctx_.say("UNIT_SELECTED", {d_.name(u->getType()), arg(static_cast<int>(selection_.size()))});
 }
 
@@ -149,6 +150,7 @@ void Session::recallGroup(int g) {
   lastGroupMs_ = ctx_.nowMs;
   selection_ = group;
   ctx_.audio.select();
+  voiceWhat(group.front());
   if (twice) {
     setCursor(group.front()->getTilePosition(), false, true);
     ctx_.sayText(ctx_.t("GROUP_JUMP", {arg(g)}) + ", " + d_.where(cursor_));

@@ -3,6 +3,7 @@
 //   ctest --test-dir build-tests
 // SPDX-License-Identifier: MIT
 #include <cmath>
+#include <cstring>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -18,6 +19,8 @@
 #include "core/EventBatcher.h"
 #include "core/Crc32.h"
 #include "core/StarKey.h"
+#include "core/UnitSounds.h"
+#include "core/Wav.h"
 #include "core/IniFile.h"
 #include "core/IsoImage.h"
 #include "core/Lang.h"
@@ -391,6 +394,119 @@ void testStarKey() {
   CHECK(!sk::cdKeyChecksumOk(k + char('0' + (x + 1) % 10)));
 }
 
+static void put16(std::string& s, size_t at, unsigned v) {
+  s[at] = static_cast<char>(v & 0xFF);
+  s[at + 1] = static_cast<char>((v >> 8) & 0xFF);
+}
+static void put32(std::string& s, size_t at, unsigned v) {
+  put16(s, at, v & 0xFFFF);
+  put16(s, at + 2, v >> 16);
+}
+
+static std::string makeWav(unsigned rate, unsigned bits, unsigned channels, const std::vector<int>& samples) {
+  std::string d;
+  for (int v : samples) {
+    if (bits == 8) d += static_cast<char>(v + 128);
+    else { d += static_cast<char>(v & 0xFF); d += static_cast<char>((v >> 8) & 0xFF); }
+  }
+  std::string w(44, '\0');
+  std::memcpy(&w[0], "RIFF", 4);
+  put32(w, 4, static_cast<unsigned>(36 + d.size()));
+  std::memcpy(&w[8], "WAVEfmt ", 8);
+  put32(w, 16, 16);
+  put16(w, 20, 1);
+  put16(w, 22, channels);
+  put32(w, 24, rate);
+  put32(w, 28, rate * channels * bits / 8);
+  put16(w, 32, channels * bits / 8);
+  put16(w, 34, bits);
+  std::memcpy(&w[36], "data", 4);
+  put32(w, 40, static_cast<unsigned>(d.size()));
+  return w + d;
+}
+
+void testWav() {
+  std::vector<float> out;
+  // 16-bit mono at 22050 Hz doubles in length at 44100.
+  CHECK(bc::decodeWav(makeWav(22050, 16, 1, {0, 16384, -16384, 0}), 44100, out));
+  CHECK_EQ(out.size(), static_cast<size_t>(8));
+  CHECK(std::fabs(out[2] - 0.5f) < 0.001f);
+  CHECK(std::fabs(out[3]) < 0.001f);  // halfway between 0.5 and -0.5
+  // 8-bit stereo is averaged to mono.
+  CHECK(bc::decodeWav(makeWav(44100, 8, 2, {64, 0, -64, -64}), 44100, out));
+  CHECK_EQ(out.size(), static_cast<size_t>(2));
+  CHECK(std::fabs(out[0] - 0.25f) < 0.01f);
+  CHECK(std::fabs(out[1] + 0.5f) < 0.01f);
+  // Rejected: not RIFF, compressed formats, truncated headers, no data.
+  CHECK(!bc::decodeWav("hello", 44100, out));
+  std::string adpcm = makeWav(22050, 16, 1, {1, 2});
+  put16(adpcm, 20, 2);
+  CHECK(!bc::decodeWav(adpcm, 44100, out));
+  CHECK(!bc::decodeWav(makeWav(22050, 16, 1, {}), 44100, out));
+  CHECK(!bc::decodeWav(makeWav(22050, 16, 1, {1, 2}).substr(0, 30), 44100, out));
+  // A data chunk claiming more than the file holds plays what is there.
+  std::string longClaim = makeWav(44100, 16, 1, {100, 200, 300});
+  put32(longClaim, 40, 1000000);
+  CHECK(bc::decodeWav(longClaim, 44100, out));
+  CHECK_EQ(out.size(), static_cast<size_t>(3));
+}
+
+void testUnitSounds() {
+  // A units.dat shaped like 1.16.1's: Marine (0) has 40 HP and yes lines
+  // 3..4; a Nexus (154) has a what line 5.
+  std::string units(19876, '\0');
+  put32(units, 3156, 40u << 8);
+  put16(units, 9524 + 0 * 2, 1);  // Marine what 1..2
+  put16(units, 9980 + 0 * 2, 2);
+  put16(units, 10860 + 0 * 2, 3); // Marine yes 3..4
+  put16(units, 11072 + 0 * 2, 4);
+  put16(units, 9524 + 154 * 2, 5);
+  put16(units, 9980 + 154 * 2, 5);
+  std::string sfx(1144 * 9, '\0');
+  // Sound ids 1..5 point at tbl lines 1..5 (counted from 1).
+  for (unsigned id = 1; id <= 5; ++id) put32(sfx, id * 4, id);
+  const std::vector<std::string> lines = {"Terran\\MARINE\\TMaWht00.wav", "Terran\\MARINE\\TMaWht01.wav",
+                                          "Terran\\MARINE\\TMaYes00.wav", "Terran\\MARINE\\TMaYes01.wav",
+                                          "Protoss\\NEXUS\\PNeWht00.wav"};
+  std::string tbl(2 + lines.size() * 2, '\0');
+  put16(tbl, 0, static_cast<unsigned>(lines.size()));
+  for (size_t i = 0; i < lines.size(); ++i) {
+    put16(tbl, 2 + i * 2, static_cast<unsigned>(tbl.size()));
+    tbl += lines[i] + '\0';
+  }
+  // Offsets were written before the strings grew the table: recompute.
+  size_t at = 2 + lines.size() * 2;
+  for (size_t i = 0; i < lines.size(); ++i) {
+    put16(tbl, 2 + i * 2, static_cast<unsigned>(at));
+    at += lines[i].size() + 1;
+  }
+  bc::UnitSounds us;
+  std::string err;
+  CHECK(us.load(units, sfx, tbl, err));
+  CHECK_EQ(us.yes(0).first, 3);
+  CHECK_EQ(us.yes(0).last, 4);
+  CHECK_EQ(us.what(0).first, 1);
+  CHECK_EQ(us.path(3), std::string("sound\\Terran\\MARINE\\TMaYes00.wav"));
+  CHECK(us.yes(154).empty());  // buildings have no yes lines
+  CHECK_EQ(us.what(154).first, 5);
+  CHECK(us.what(500).empty());
+  CHECK(us.path(-1).empty());
+  CHECK(us.path(99999).empty());
+  // Wrong size, wrong layout and mismatched tables are refused.
+  CHECK(!us.load(units.substr(1), sfx, tbl, err));
+  std::string badHp = units;
+  put32(badHp, 3156, 41u << 8);
+  CHECK(!us.load(badHp, sfx, tbl, err));
+  std::string wrongFolder = sfx;
+  put32(wrongFolder, 3 * 4, 5);  // Marine yes points at the Nexus line
+  CHECK(!us.load(units, wrongFolder, tbl, err));
+  CHECK(!us.loaded());
+  CHECK(!us.load(units, sfx, std::string(1, '\0'), err));
+  std::string shortTbl = tbl;
+  put16(shortTbl, 0, 60000);
+  CHECK(!us.load(units, sfx, shortTbl, err));
+}
+
 int main() {
   testText();
   testLang();
@@ -405,6 +521,8 @@ int main() {
   testIni();
   testCrc32();
   testStarKey();
+  testWav();
+  testUnitSounds();
   std::printf("%d checks, %d failures\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;
 }

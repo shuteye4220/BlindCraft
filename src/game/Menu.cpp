@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "Menu.h"
 
+#include <algorithm>
+
 #include <cctype>
 
 #include "../platform/Win.h"
@@ -9,7 +11,18 @@
 namespace bc {
 
 void MenuStack::push(Menu m) {
+  // Keep a starting position the caller chose (e.g. the current value),
+  // as long as no page before it was dropped.
+  const size_t page = m.page, item = m.item;
+  const bool keep = page < m.pages.size() &&
+                    std::none_of(m.pages.begin(), m.pages.begin() + static_cast<long>(page + 1),
+                                 [](const MenuPage& p) { return p.items.empty(); }) &&
+                    item < m.pages[page].items.size();
   m.dropEmptyPages();
+  if (keep) {
+    m.page = page;
+    m.item = item;
+  }
   if (m.empty()) {
     ctx_.audio.error();
     ctx_.say("MENU_NOTHING");

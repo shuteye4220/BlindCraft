@@ -12,7 +12,22 @@ using namespace BWAPI;
 
 namespace bc {
 
-Session::Session(Context& ctx) : ctx_(ctx), d_(ctx), menus_(ctx) {}
+Session::Session(Context& ctx) : ctx_(ctx), d_(ctx), menus_(ctx) {
+  rts_ = ctx_.config.getString("controls", "soundrts") != "classic";
+  ctx_.keys.setRtsControls(rts_);
+}
+
+void Session::setRtsControls(bool on) {
+  rts_ = on;
+  zoom_ = false;
+  target_ = nullptr;
+  ctx_.keys.setRtsControls(on);
+  ctx_.config.set("controls", on ? "soundrts" : "classic");
+  ctx_.saveConfig();
+  ctx_.audio.modeChange();
+  ctx_.say(on ? "CONTROLS_RTS" : "CONTROLS_CLASSIC");
+  if (on) setSquare(cursor_.x / squareSize(), cursor_.y / squareSize(), false);
+}
 
 void Session::onStart() {
   // Without this flag BWAPI blocks the player's own mouse and keyboard.
@@ -41,7 +56,13 @@ void Session::onStart() {
     for (TechType t : TechTypes::allTechTypes())
       if (me->hasResearched(t)) researched_.insert(t.getID());
   }
-  ctx_.say("PRESS_H_FOR_HELP_AFTER", {line});
+  if (rts_) {
+    setSquare(cursor_.x / squareSize(), cursor_.y / squareSize(), false);
+    line += " " + ctx_.t("START_SQUARE", {squareName(squareX_, squareY_)});
+    ctx_.say("PRESS_F1_FOR_HELP_AFTER", {line});
+  } else {
+    ctx_.say("PRESS_H_FOR_HELP_AFTER", {line});
+  }
   followCamera();
 }
 
@@ -78,8 +99,33 @@ void Session::onKey(const KeyEvent& k) {
     case KeyEvent::Kind::ChatEnded: ctx_.say("CHAT_CLOSED"); return;
     case KeyEvent::Kind::Key: break;
   }
+  // F10 is StarCraft's game menu key; StarCraft's own menu doesn't read, so
+  // BlindCraft's spoken one opens instead, over anything else.
+  if (k.vk == VK_F10 && !k.repeat) {
+    menus_.clear();
+    openGameMenu();
+    return;
+  }
+  if (k.vk == VK_F1 && k.ctrl && k.shift) {
+    setRtsControls(!rts_);
+    return;
+  }
   if (menus_.isOpen()) {
     menus_.key(k);
+    return;
+  }
+  if (k.vk == VK_PAUSE) {
+    togglePause();
+    return;
+  }
+  if (rts_) {
+    const bool ordersKey = k.vk == 'A' || k.vk == VK_RETURN || k.vk == VK_BACK;
+    if ((!Broodwar->self() || Broodwar->isReplay()) && ordersKey) {
+      ctx_.audio.error();
+      ctx_.say("NOT_IN_REPLAY");
+      return;
+    }
+    rtsKey(k);
     return;
   }
   // Replays and observer slots have no player of our own: allow looking

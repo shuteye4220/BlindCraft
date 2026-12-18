@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -25,6 +26,8 @@ struct Context {
   Audio audio;
   KeyboardHook keys;
   uint64_t nowMs = 0;  // updated once per loop iteration
+  std::string scDir;   // StarCraft's folder, for reading its archives
+  std::function<void(const std::string&)> log;  // a line in BlindCraft's log, if set
 
   // Translate and speak. `interrupt` cuts off what is being said.
   void say(const std::string& key, const std::vector<std::string>& args = {},

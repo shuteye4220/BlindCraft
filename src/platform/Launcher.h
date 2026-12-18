@@ -65,4 +65,11 @@ std::vector<DWORD> programsNamed(const wchar_t* exeName);
 // Process ids of running programs whose file lives inside `dir`.
 std::vector<DWORD> programsInFolder(const std::string& dir);
 
+// StarCraft's own options, kept as DWORDs under the registry key
+// HKCU\Software\Blizzard Entertainment\Starcraft (Storm's SRegLoadValue). StarCraft reads them at start
+// and writes its copies back when it closes. Names and ranges come from its
+// settings table at 0x519f68 in 1.16.1: music and sfx are 0..100.
+bool setStarCraftOption(const char* name, DWORD value);
+bool getStarCraftOption(const char* name, DWORD& value);
+
 } // namespace bc

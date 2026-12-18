@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <vector>
 
@@ -23,7 +24,7 @@ constexpr uint32_t kRate = 44100;
 constexpr size_t kMaxVoices = 32;
 constexpr double kTwoPi = 6.283185307179586;
 
-enum class Wave : uint8_t { Sine, Triangle, Square, Noise };
+enum class Wave : uint8_t { Sine, Triangle, Square, Noise, Sample };
 
 struct Voice {
   Wave wave = Wave::Sine;
@@ -31,6 +32,7 @@ struct Voice {
   uint32_t delay = 0, length = 0, pos = 0;
   float gain = 0.3f, left = 0.7f, right = 0.7f;
   bool active = false;
+  std::shared_ptr<const std::vector<float>> sample;  // Wave::Sample only
 };
 
 double hzOf(double midi) { return 440.0 * std::pow(2.0, (midi - 69.0) / 12.0); }
@@ -59,6 +61,9 @@ struct Audio::Impl {
       std::unique_lock<std::mutex> lock(pendingMutex, std::try_to_lock);
       if (lock.owns_lock() && !pending.empty()) {
         for (const Voice& v : pending) {
+          if (v.wave == Wave::Sample)
+            for (auto& slot : voices)
+              if (slot.wave == Wave::Sample) slot.active = false;
           for (auto& slot : voices) {
             if (!slot.active) {
               slot = v;
@@ -77,6 +82,13 @@ struct Audio::Impl {
         if (!v.active) continue;
         if (v.delay) {
           --v.delay;
+          continue;
+        }
+        if (v.wave == Wave::Sample) {
+          const float s = (*v.sample)[v.pos] * v.gain;
+          l += s * v.left;
+          r += s * v.right;
+          if (++v.pos >= v.length) v.active = false;
           continue;
         }
         const double t = static_cast<double>(v.pos) / v.length;
@@ -117,12 +129,16 @@ struct Audio::Impl {
   }
 
   void add(Wave w, double hz, double hzEnd, int ms, float pan, float gain, int delayMs) {
-    if (!running) return;
     Voice v;
     v.wave = w;
     v.freq = hz;
     v.freqEnd = hzEnd;
     v.length = static_cast<uint32_t>(kRate * ms / 1000);
+    queue(std::move(v), pan, gain, delayMs);
+  }
+
+  void queue(Voice v, float pan, float gain, int delayMs) {
+    if (!running) return;
     if (v.length == 0) v.length = 1;
     v.delay = static_cast<uint32_t>(kRate * (delayMs < 0 ? 0 : delayMs) / 1000);
     v.gain = gain;
@@ -133,7 +149,7 @@ struct Audio::Impl {
     v.left = static_cast<float>(std::cos(a));
     v.right = static_cast<float>(std::sin(a));
     std::lock_guard<std::mutex> lock(pendingMutex);
-    if (pending.size() < kMaxVoices) pending.push_back(v);
+    if (pending.size() < kMaxVoices) pending.push_back(std::move(v));
   }
 };
 
@@ -244,6 +260,15 @@ void Audio::deselect() {
 }
 void Audio::commandOk() {
   if (enabled_) impl_->add(Wave::Triangle, hzOf(79), hzOf(84), 60, 0, 0.2f, 0);
+}
+
+void Audio::playVoice(std::shared_ptr<const std::vector<float>> samples, float pan, float gain) {
+  if (!enabled_ || !samples || samples->empty()) return;
+  Voice v;
+  v.wave = Wave::Sample;
+  v.length = static_cast<uint32_t>(samples->size());
+  v.sample = std::move(samples);
+  impl_->queue(std::move(v), pan, gain, 0);
 }
 
 } // namespace bc

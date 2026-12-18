@@ -5,6 +5,7 @@
 #include <BWAPI.h>
 
 #include <array>
+#include <functional>
 #include <map>
 #include <set>
 #include <string>
@@ -14,6 +15,7 @@
 #include "Context.h"
 #include "Describe.h"
 #include "Menu.h"
+#include "UnitVoices.h"
 
 namespace bc {
 
@@ -23,6 +25,11 @@ class Session {
 
   void onStart();
   void onFrame();
+  // F10: BlindCraft's spoken replacement for StarCraft's game menu.
+  void openGameMenu();
+  // Set when the player chose "Exit StarCraft"; main() closes it.
+  bool exitRequested() const { return exitRequested_; }
+  void setRtsControls(bool on);
   void onEnd(bool isWinner);
   void onEvent(const BWAPI::Event& e);
   void onKey(const KeyEvent& k);
@@ -70,7 +77,9 @@ class Session {
   // ---- commands & menus (Commands.cpp)
   void command(char which, bool queue);
   void openActionMenu();
+  Menu actionMenu(const std::vector<BWAPI::Unit>& units);
   void openBuildMenu();
+  MenuPage buildPage();
   void openProductionMenu();
   void openMenu(Menu m) { menus_.push(std::move(m)); }
   BWAPI::Unit pickWorker(BWAPI::UnitType building) const;
@@ -90,6 +99,34 @@ class Session {
   void changeSpeed(int dir);
   void cycleLanguage();
   void writeMissingTranslations();
+
+  // ---- Sound RTS controls (RtsControls.cpp), the default scheme
+  bool rtsKey(const KeyEvent& k);
+  void rtsHelp();
+  int squareSize() const;
+  int squaresX() const;
+  int squaresY() const;
+  BWAPI::TilePosition squareCentre(int sx, int sy) const;
+  std::string squareName(int sx, int sy) const;
+  std::vector<BWAPI::Unit> squareUnits(int sx, int sy) const;
+  void setSquare(int sx, int sy, bool speak);
+  void moveSquare(int dx, int dy, int step);
+  void describeSquare(bool full);
+  void cycleSquares(int dir, int kind);
+  void toggleZoom();
+  void cycleTarget(int dir, bool usefulOnly);
+  void clearTarget();
+  void examine();
+  using UnitPred = std::function<bool(BWAPI::Unit)>;
+  void controlOne(int dir, const std::string& key, const UnitPred& pred, bool local, const std::string& what);
+  void controlAll(const UnitPred& pred, bool local, const std::string& what);
+  bool isSoldier(BWAPI::Unit u) const;
+  void refreshSoldierSlots();
+  std::vector<MenuItem> currentOrders();
+  void cycleOrder(int dir);
+  void runOrder(bool queue, bool previous);
+  void sayGameTime();
+  void sayHealth();
 
   // ---- events & alerts (Events.cpp)
   void tick();  // about once a second
@@ -138,6 +175,29 @@ class Session {
   bool supplyBlocked_ = false;
   uint64_t lastTickMs_ = 0;
   int speedIndex_ = 0;
+
+  void confirm(const std::string& question, std::function<void()> yes);
+  bool exitRequested_ = false;
+  // Unit voices: "what?" when chosen, "yes, sir" when ordered.
+  void voiceWhat(BWAPI::Unit u);
+  void voiceYes();
+  UnitVoices voices_{ctx_};
+  BWAPI::Unit lastVoiced_ = nullptr;
+  int voicedTimes_ = 0;
+  uint64_t lastVoicedMs_ = 0;
+
+  // Sound RTS controls
+  bool rts_ = true;
+  bool zoom_ = false;
+  int squareX_ = 0, squareY_ = 0;
+  BWAPI::Unit target_ = nullptr;
+  std::string controlKey_;  // which Q/W/E/R... key the cycle below belongs to
+  size_t controlIndex_ = 0;
+  std::vector<BWAPI::UnitType> soldierSlots_;  // R..P, in the order types appear
+  std::string orderKey_;      // the order A last chose (its label before the first comma)
+  std::string lastRunOrder_;  // for Alt+R / Alt+G
+  bool queueNext_ = false;    // Shift+Enter: queue the order
+  int squareCycle_ = -1;      // Page Up/Down position
 };
 
 } // namespace bc

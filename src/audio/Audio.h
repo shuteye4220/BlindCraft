@@ -13,6 +13,7 @@
 #pragma once
 
 #include <memory>
+#include <vector>
 
 namespace bc {
 
@@ -46,6 +47,10 @@ class Audio {
   void select();
   void deselect();
   void commandOk();
+  // A recorded sound (mono, 44.1 kHz), e.g. a unit's voice line. Starting
+  // one stops the previous one, as StarCraft only lets one unit talk.
+  void playVoice(std::shared_ptr<const std::vector<float>> samples, float pan, float gain);
+  static constexpr unsigned kSampleRate = 44100;
 
  private:
   struct Impl;

@@ -218,6 +218,8 @@ int run(int argc, char** argv) {
 
   if (!ctx.keys.start()) ctx.announce("ERR_KEYBOARD_HOOK");
 
+  ctx.scDir = scDir;
+  ctx.log = [](const std::string& line) { appendToLog(exeDir(), line); };
   GameSetup setup(ctx, scDir);
   HANDLE ownProcess = nullptr;
 
@@ -225,6 +227,15 @@ int run(int argc, char** argv) {
     {
       Installer check(ctx, console);
       if (!check.prepareLaunch(scDir)) return false;
+    }
+    // StarCraft saves its own volumes when it closes, so BlindCraft's choices
+    // (game menu, F10) are put back before every start.
+    for (const char* opt : {"music", "sfx"}) {
+      const std::string v = ctx.config.getString(std::string("starcraft_") + opt, "");
+      if (v.empty()) continue;
+      const int n = std::max(0, std::min(100, std::atoi(v.c_str())));
+      if (!setStarCraftOption(opt, static_cast<DWORD>(n)))
+        appendToLog(exeDir(), std::string("Could not set StarCraft's ") + opt + " volume");
     }
     ctx.say("LAUNCHING");
     std::vector<std::string> seen;  // message boxes StarCraft shows while BWAPI loads
@@ -309,6 +320,13 @@ int run(int argc, char** argv) {
     const bool inGame = BWAPI::Broodwar->isInGame();
     if (inGame && !session) {
       session = std::make_unique<Session>(ctx);
+      // StarCraft pauses a single-player game while its window is in the
+      // background, and BlindCraft's window was in front while it loaded.
+      if (HWND w = findStarCraftWindow()) {
+        if (IsIconic(w)) ShowWindow(w, SW_RESTORE);
+        SetForegroundWindow(w);
+        ctx.keys.setGameWindow(w);
+      }
       bool sawStart = false;
       for (const auto& e : BWAPI::Broodwar->getEvents())
         if (e.getType() == BWAPI::EventType::MatchStart) sawStart = true;
@@ -331,6 +349,7 @@ int run(int argc, char** argv) {
       if (setup.isOpen()) {
         setup.key(k);
       } else if (session) {
+        if (k.kind == KeyEvent::Kind::ChatStarted && k.vk == VK_F7) KeyboardHook::typeKey(VK_RETURN);
         session->onKey(k);
       } else if (k.vk == VK_F9) {
         ctx.keys.setCaptureAll(true);
@@ -338,6 +357,24 @@ int run(int argc, char** argv) {
       }
     }
     if (session) session->onFrame();
+    if (session && session->exitRequested()) {
+      session.reset();
+      ctx.keys.setInGame(false);
+      if (!ownProcess) {
+        // Attached to a StarCraft started elsewhere: close that one, since
+        // the player asked to exit it.
+        HWND w = findStarCraftWindow();
+        DWORD pid = 0;
+        if (w) GetWindowThreadProcessId(w, &pid);
+        if (pid) ownProcess = OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+      }
+      BWAPI::Broodwar->leaveGame();
+      BWAPI::BWAPIClient.update();
+      BWAPI::BWAPIClient.disconnect();
+      closeOwnStarCraft(ownProcess);
+      ctx.say("STARCRAFT_EXITED");
+      break;
+    }
 
     if (restartRequested) {
       restartRequested = false;

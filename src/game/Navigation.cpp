@@ -119,6 +119,8 @@ void Session::cycleUnitAtCursor(int dir) {
 }
 
 Unit Session::unitAtCursor() const {
+  // Sound RTS controls: the Tab target is what orders act on.
+  if (target_ && target_->exists() && target_->isVisible()) return target_;
   auto units = d_.unitsOnTile(cursor_);
   if (units.empty()) return nullptr;
   return units[stackIndex_ < units.size() ? stackIndex_ : 0];

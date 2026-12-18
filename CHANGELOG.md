@@ -2,6 +2,35 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.20
+
+- **Sound RTS controls**, now the default. Arrows move between squares of
+  8 by 8 tiles named like SoundRTS (a1 is the south-west corner) and say
+  what's on them; Tab picks a target; Q, W, E, R to P, D, F to ; and S choose
+  who you command; A steps through orders and Enter gives one; Backspace is
+  a right click; Z, X, C and V give minerals, gas, supply and health. The old
+  keys are still there: Ctrl+Shift+F1 switches. See `docs/KEYS.md`.
+- **F10 opens a spoken game menu** instead of StarCraft's unreadable one:
+  pause, game speed, restart the mission, quit the mission or surrender,
+  **exit StarCraft**, switch controls, BlindCraft's volume.
+- **Matches no longer start paused.** StarCraft pauses single-player games
+  while its window is in the background, and BlindCraft's window was in
+  front while the match loaded. BlindCraft now brings StarCraft to the front
+  when a match starts.
+- **Units answer in their own voices** again: "what?" when you choose them,
+  "yes, sir" when you order them, and their annoyed lines if you keep
+  choosing the same one, like StarCraft. Orders sent through BWAPI are
+  silent in StarCraft itself, so BlindCraft plays the lines from StarCraft's
+  own archives (`units.dat`, `sfxdata.dat`, `sfxdata.tbl`), panned to where
+  the unit is. Turn them off in the game menu (`unit_voices` in
+  `blindcraft.ini`). The log says "Unit voices: ready" or why not.
+- **StarCraft's music and sound-effect volume** can be set from the game
+  menu (0 to 100). StarCraft only reads them when it starts, so they apply
+  from the next start; BlindCraft puts them back each time it starts
+  StarCraft, since StarCraft saves its own copy when it closes.
+- Pause pauses and resumes in both control schemes. Chat is F7 with the Sound
+  RTS controls (Shift+Enter now queues an order).
+
 ## v0.1.0-alpha.19
 
 - **Brood War is switched on with your CD key.** StarCraft 1.16.1 only opens

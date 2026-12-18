@@ -51,6 +51,11 @@ class KeyboardHook {
   void setGameWindow(HWND w) { gameWindow_.store(w); }
   // While BlindCraft's setup menu is open over StarCraft, take every key.
   void setCaptureAll(bool v) { captureAll_.store(v); }
+  // Sound RTS controls (the default): F7 opens chat, Shift+Enter is ours,
+  // and a few Alt shortcuts belong to BlindCraft. Classic: Shift+Enter chats.
+  void setRtsControls(bool v) { rts_.store(v); }
+  // Presses a key in StarCraft as if typed (the hook lets it through).
+  static void typeKey(uint16_t vk);
   bool passthrough() const { return passthrough_.load(); }
   void setPassthrough(bool v) { passthrough_.store(v); }
 
@@ -70,6 +75,7 @@ class KeyboardHook {
   std::atomic<bool> passthrough_{false};
   std::atomic<bool> chat_{false};
   std::atomic<bool> captureAll_{false};
+  std::atomic<bool> rts_{true};
   bool swallowedDown_[256] = {};  // touched only on the hook thread
   bool held_[256] = {};           // for auto-repeat detection, hook thread only
   std::mutex mutex_;

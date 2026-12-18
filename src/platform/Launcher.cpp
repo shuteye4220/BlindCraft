@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "Launcher.h"
 
+#include <cstring>
+
 #include <algorithm>
 #include <cstdint>
 
@@ -316,6 +318,28 @@ std::vector<DWORD> programsInFolder(const std::string& dir) {
   std::vector<DWORD> out;
   forEachProcessIn(dir, [&](DWORD pid, const wchar_t*) { out.push_back(pid); });
   return out;
+}
+
+namespace {
+const wchar_t* kOptionsKey = L"Software\\Blizzard Entertainment\\Starcraft";
+}
+
+bool setStarCraftOption(const char* name, DWORD value) {
+  HKEY key = nullptr;
+  if (RegCreateKeyExW(HKEY_CURRENT_USER, kOptionsKey, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr) !=
+      ERROR_SUCCESS)
+    return false;
+  const std::wstring n(name, name + std::strlen(name));
+  const LONG r = RegSetValueExW(key, n.c_str(), 0, REG_DWORD, reinterpret_cast<const BYTE*>(&value), sizeof(value));
+  RegCloseKey(key);
+  return r == ERROR_SUCCESS;
+}
+
+bool getStarCraftOption(const char* name, DWORD& value) {
+  const std::wstring n(name, name + std::strlen(name));
+  DWORD type = 0, size = sizeof(value);
+  return RegGetValueW(HKEY_CURRENT_USER, kOptionsKey, n.c_str(), RRF_RT_REG_DWORD, &type, &value, &size) ==
+         ERROR_SUCCESS;
 }
 
 } // namespace bc

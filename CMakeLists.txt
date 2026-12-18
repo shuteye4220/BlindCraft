@@ -24,6 +24,8 @@ add_library(blindcraft_core STATIC
   src/core/ChkInfo.cpp
   src/core/Crc32.cpp
   src/core/StarKey.cpp
+  src/core/UnitSounds.cpp
+  src/core/Wav.cpp
   src/core/CmdLine.cpp
   src/core/Config.cpp
   src/core/Direction.cpp
@@ -136,6 +138,9 @@ add_executable(BlindCraft
   src/main.cpp
   src/audio/Audio.cpp
   src/game/Commands.cpp
+  src/game/GameMenu.cpp
+  src/game/RtsControls.cpp
+  src/game/UnitVoices.cpp
   src/game/Context.cpp
   src/game/Describe.cpp
   src/game/Events.cpp

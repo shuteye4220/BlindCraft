@@ -74,6 +74,14 @@ void KeyboardHook::push(const KeyEvent& e) {
   queue_.push_back(e);
 }
 
+void KeyboardHook::typeKey(uint16_t vk) {
+  INPUT in[2] = {};
+  in[0].type = in[1].type = INPUT_KEYBOARD;
+  in[0].ki.wVk = in[1].ki.wVk = vk;
+  in[1].ki.dwFlags = KEYEVENTF_KEYUP;
+  SendInput(2, in, sizeof(INPUT));
+}
+
 bool KeyboardHook::poll(KeyEvent& out) {
   std::lock_guard<std::mutex> lock(mutex_);
   if (queue_.empty()) return false;
@@ -155,9 +163,30 @@ bool KeyboardHook::handle(WPARAM msg, const KBDLLHOOKSTRUCT& k) {
   }
   if (passthrough_.load()) return false;
 
-  if (alt || vk == VK_F10 || vk == VK_PAUSE || vk == VK_SNAPSHOT) return false;
+  // Alt shortcuts stay StarCraft's and Windows's (Alt+Tab, Alt+F4, Alt+X...)
+  // except the few the Sound RTS controls use. F10 and Pause are ours in
+  // both schemes: F10 opens BlindCraft's game menu, which reads aloud.
+  if (alt) {
+    const bool ours = rts_.load() && (vk == 'R' || vk == 'G' || vk == 'E' || vk == 'D' || vk == 'S' ||
+                                      vk == 'W' || vk == VK_PRIOR || vk == VK_NEXT);
+    if (!ours) return false;
+    e.alt = true;
+    push(e);
+    swallowedDown_[vk] = true;
+    return true;
+  }
+  if (vk == VK_SNAPSHOT) return false;
 
-  if (vk == VK_RETURN && shift && !ctrl) {
+  if (rts_.load() && vk == VK_F7 && !repeat) {
+    chat_.store(true);
+    KeyEvent t;
+    t.kind = KeyEvent::Kind::ChatStarted;
+    t.vk = VK_F7;  // the game loop presses Enter in StarCraft to open its chat line
+    push(t);
+    swallowedDown_[vk] = true;
+    return true;
+  }
+  if (!rts_.load() && vk == VK_RETURN && shift && !ctrl) {
     chat_.store(true);
     KeyEvent t;
     t.kind = KeyEvent::Kind::ChatStarted;

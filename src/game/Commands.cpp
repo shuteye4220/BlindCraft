@@ -26,9 +26,32 @@ bool isZergMorphFrom(UnitType from, UnitType to) {
 
 }  // namespace
 
+void Session::voiceYes() {
+  auto units = commandUnits();
+  if (!units.empty() && voices_.available()) {
+    Unit u = units.front();
+    voices_.yes(u->getType().getID(), panOf(u->getTilePosition()));
+    lastVoiced_ = nullptr;  // an order resets the "clicked too often" count
+  } else {
+    voiceYes();
+  }
+}
+
+void Session::voiceWhat(Unit u) {
+  if (!u || !u->exists() || u->getPlayer() != Broodwar->self() || !voices_.available()) return;
+  // Choosing the same unit over and over gets StarCraft's annoyed lines.
+  if (u == lastVoiced_ && ctx_.nowMs - lastVoicedMs_ < 3000) ++voicedTimes_;
+  else voicedTimes_ = 1;
+  lastVoiced_ = u;
+  lastVoicedMs_ = ctx_.nowMs;
+  const float pan = panOf(u->getTilePosition());
+  if (voicedTimes_ >= 6) voices_.pissed(u->getType().getID(), pan);
+  else voices_.what(u->getType().getID(), pan);
+}
+
 void Session::reportResult(bool ok, const std::string& okText) {
   if (ok) {
-    ctx_.audio.commandOk();
+    voiceYes();
     ctx_.sayText(okText);
   } else {
     ctx_.audio.error();
@@ -37,6 +60,7 @@ void Session::reportResult(bool ok, const std::string& okText) {
 }
 
 void Session::command(char which, bool queue) {
+  queue = queue || queueNext_;
   pruneSelection();
   auto units = commandUnits();
   if (units.empty()) {
@@ -66,7 +90,7 @@ void Session::command(char which, bool queue) {
     ctx_.sayText(d_.lastError());
     return;
   }
-  ctx_.audio.commandOk();
+  voiceYes();
   const std::string count = arg(accepted);
   const std::string place = d_.where(cursor_);
   switch (which) {
@@ -97,6 +121,10 @@ void Session::openActionMenu() {
     ctx_.say("NO_UNITS_SELECTED");
     return;
   }
+  openMenu(actionMenu(units));
+}
+
+Menu Session::actionMenu(const std::vector<Unit>& units) {
   Player me = Broodwar->self();
   Menu menu;
   menu.title = units.size() == 1 ? d_.name(units.front()->getType())
@@ -245,7 +273,7 @@ void Session::openActionMenu() {
     }
   }
   menu.pages.push_back(std::move(spells));
-  openMenu(std::move(menu));
+  return menu;
 }
 
 void Session::useTech(TechType tech) {
@@ -356,19 +384,25 @@ void Session::placeBuilding(Unit worker, UnitType type) {
   const std::string offset = b.dir == Compass::Here
                                  ? ctx_.t("AT_CURSOR")
                                  : ctx_.t("FROM_CURSOR", {arg(b.distance), ctx_.t(compassKey(b.dir))});
-  ctx_.audio.commandOk();
+  voiceYes();
   ctx_.say("BUILD_ORDERED", {d_.name(worker->getType()), d_.name(type), offset});
 }
 
 void Session::openBuildMenu() {
+  if (!Broodwar->self()) return;
+  Menu menu;
+  menu.title = ctx_.t("MENU_BUILD");
+  menu.pages.push_back(buildPage());
+  openMenu(std::move(menu));
+}
+
+MenuPage Session::buildPage() {
   Player me = Broodwar->self();
-  if (!me) return;
+  if (!me) return {};
   Race race = me->getRace();
   for (Unit u : selection_)
     if (u->exists() && u->getType().isWorker()) race = u->getType().getRace();
   const UnitType worker = race.getWorker();
-  Menu menu;
-  menu.title = ctx_.t("MENU_BUILD");
   MenuPage page{ctx_.t("MENU_BUILD"), {}};
   for (UnitType t : UnitTypes::allUnitTypes()) {
     if (t.whatBuilds().first != worker || !t.isBuilding() || t.isAddon() || t.isHero()) continue;
@@ -384,8 +418,7 @@ void Session::openBuildMenu() {
       placeBuilding(w, t);
     }});
   }
-  menu.pages.push_back(std::move(page));
-  openMenu(std::move(menu));
+  return page;
 }
 
 // ----------------------------------------------------------------- production

@@ -1,20 +1,132 @@
 # BlindCraft keys
 
-During a match BlindCraft takes the keyboard: StarCraft doesn't see these
-keys, so A for attack no longer also fires StarCraft's own A hotkey. These
-keys always reach StarCraft:
+BlindCraft has two control schemes. **Sound RTS controls** are the default,
+laid out like [SoundRTS](https://github.com/soundmud/soundrts) so its players
+feel at home. The older **classic BlindCraft controls** are further down.
+Switch with **Ctrl+Shift+F1** or from the game menu (F10); the choice is
+saved (`controls = soundrts` or `classic` in `blindcraft.ini`).
 
-- Alt combinations (Alt+Tab, Alt+F4)
-- F10 (StarCraft's game menu: save, quit, options)
-- Pause and Print Screen
+During a match BlindCraft takes the keyboard: StarCraft doesn't see these
+keys. These still reach StarCraft and Windows:
+
+- Alt combinations, apart from the few Sound RTS uses (Alt+R, G, E, D, S, W,
+  Page Up and Page Down)
+- Print Screen
 
 | Key | What it does |
 |---|---|
+| F10 | BlindCraft's game menu, which reads aloud: pause, game speed, restart, quit the mission or surrender, exit StarCraft; on its Settings page (Right arrow) StarCraft's music and sound-effect volume, unit voices, BlindCraft's volume and the control scheme. It replaces StarCraft's own F10 menu, which a screen reader can't see. |
+| Pause | Pause or resume |
 | F11 | Keyboard to StarCraft and back. Use it to work StarCraft's own screens directly. |
-| Shift+Enter | Opens StarCraft's chat line. Everything you type goes to the chat until Enter sends it or Escape cancels. |
+| F7 (Sound RTS) / Shift+Enter (classic) | Opens StarCraft's chat line. Everything you type goes to the chat until Enter sends it or Escape cancels. |
 
 At StarCraft's menus (outside a match) BlindCraft only takes **F9**, which
 opens the game setup.
+
+## Sound RTS controls
+
+The map is a grid of **squares**, 8 by 8 tiles (`square_size` in
+`blindcraft.ini`, 4 to 32). Squares are named like in SoundRTS: letters
+west to east, numbers south to north, so **a1** is the south-west corner.
+Orders go to the **target** if you picked one with Tab, otherwise to the
+square you're on.
+
+### Map
+
+| Key | What it does |
+|---|---|
+| Arrows | Move one square and hear what's on it ("c4, yours: 5 Probes, Nexus, 8 Mineral Fields") |
+| Shift+arrows | Move 5 squares |
+| Page Down / Page Up | Next / previous square with your units, nearest your base first |
+| Ctrl+Page Down / Up | Squares with enemies |
+| Shift+Page Down / Up | Squares with resources |
+| Alt+Page Down / Up | Unexplored squares |
+| F8 | Zoom in to single tiles (arrows then move one tile); F8 or Escape zooms out |
+| Ctrl+Home | Your base's square |
+| \` (backquote) | The square of the last alert ("under attack") |
+
+### Targets
+
+| Key | What it does |
+|---|---|
+| Tab / Shift+Tab | Next / previous thing on the square: enemies first, then resources, then the rest |
+| Ctrl+Tab | Only enemies and resources |
+| / (slash) | Everything about the target, or the whole square when there's no target |
+| Escape | Drop the target (orders go to the square again); zoomed in, zoom out |
+
+SoundRTS uses Ctrl on its own to examine; BlindCraft uses slash because
+screen readers use Ctrl to stop speech.
+
+### Choosing who you command
+
+"One by one" keys pick a single unit and step to the next each press
+(Shift goes back); they say the unit, what it's doing and, when it's not on
+your square, which square it's on.
+
+| Key | What it does |
+|---|---|
+| Q / Shift+Q | Your units on the square, one by one |
+| Ctrl+Q | Your units anywhere, one by one |
+| W | Buildings that make or research something, one by one |
+| Alt+W | Idle ones of those |
+| Ctrl+W | All your buildings, one by one |
+| E | Workers, one by one |
+| Alt+E or ' (apostrophe) | Idle workers, one by one |
+| Ctrl+E / Ctrl+Alt+E | All workers / all idle workers at once |
+| R T Y U I O P | Your 1st to 7th soldier type, one by one. Types are numbered in the order they first appeared this game (Zealot first, then Dragoon...). |
+| Ctrl+R ... Ctrl+P | All soldiers of that type, anywhere |
+| D / Alt+D | All workers / idle workers on the square |
+| F G H J K L ; | All soldiers of type 1 to 7 on the square (Ctrl: anywhere) |
+| S / Ctrl+S | All soldiers on the square / anywhere |
+| Shift+S or Alt+S | Workers and soldiers on the square (Ctrl: anywhere) |
+| 1 / Ctrl+1 | Everything of the types you command, on the square / anywhere |
+| 0 | Command nobody |
+| Ctrl+6 to 9 | Save who you command as a group |
+| Shift+6 to 9 | Add them to a group |
+| 6 to 9 | Command a group; twice quickly to go to it |
+
+### Orders
+
+| Key | What it does |
+|---|---|
+| A / Shift+A | Next / previous order for who you command: move, attack, patrol, hold, gather, build (each building), train (each unit), research, upgrade, abilities... |
+| Enter | Give the chosen order to the target, or the square |
+| Shift+Enter | Queue the order after the current ones |
+| Backspace | The default order, like a right click: workers gather from a mineral target, soldiers attack an enemy, anything moves to the square (Shift: queued) |
+| Alt+G | Give the last order again (Shift: queued) |
+| Alt+R | Choose the last order again without giving it |
+
+Building: command a worker (E), go to a square, press A until "Build Pylon"
+and press Enter. BlindCraft finds room near the target or the square's
+centre.
+
+### Information
+
+| Key | What it does |
+|---|---|
+| Z / X / C | Minerals / gas / supply |
+| V | Health of who you command |
+| Space | Who you command |
+| F3 | Game time |
+| F4 | What's in production, idle production buildings |
+| F9 | Enemies seen |
+| F1 | Help |
+| F2 / F6 | Repeat the last message |
+| F5 / Shift+F2 | Previous messages |
+
+### Settings
+
+| Key | What it does |
+|---|---|
+| Home / End, keypad + / - | BlindCraft's sound volume |
+| Ctrl+= / Ctrl+- | Game speed (single player) |
+| F12 | Next speech output (screen reader, SAPI...) |
+| Ctrl+F12 | Next language |
+| Ctrl+Shift+F12 | Write the missing translations file |
+| Ctrl+M | BlindCraft's sounds on or off |
+| Ctrl+Shift+F1 | Classic BlindCraft controls |
+
+# Classic BlindCraft controls
 
 ## Everywhere in a match
 
