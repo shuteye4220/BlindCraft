@@ -160,6 +160,7 @@ REG_ALLOW=Set it (Windows will ask)
 REG_SKIP=Skip, and try the patch without it
 REG_RUNNING=Setting it. If Windows asks whether to allow changes, choose Yes.
 REG_FAILED=Could not set it: {0}. The patch will be tried anyway.
+INSTALL_REVERT_SOURCES=Giving the patch {0} original files it looks for inside the game archive. The archive is put back as it was afterwards.
 INSTALL_PREPARING_PATCH=Putting the CD versions of the files the patch updates in place.
 INSTALL_PATCHING=Running Blizzard's patch. It works in two steps and can take a few minutes. If Windows asks for permission, choose Yes. BlindCraft reads its windows out; press Enter in them if they ask.
 INSTALL_PATCHER_SAYS=Patch window: {0}

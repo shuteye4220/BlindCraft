@@ -2,6 +2,21 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.12
+
+- **The real reason the patch failed.** Reading Blizzard's updater
+  (`BNUpdate.exe`) showed that for every file on both of its "hdfiles" and
+  "revert" lists, it loads the original only from inside `BrooDat.mpq` or
+  `StarDat.mpq`, never from the game folder. `battle.snp` and
+  `standard.snp` are on both lists but not in the CD archives, so the patch
+  stopped even though the copies in the folder were exactly right (their
+  CRC-32s match the patch's).
+- **Fix.** Before patching, BlindCraft reads those two lists from the patch,
+  backs up `BrooDat.mpq`, adds the game folder's copies of the files the
+  patch will look for inside it, runs the patch, and then puts the original
+  `BrooDat.mpq` back. If a run is interrupted, the original is restored the
+  next time BlindCraft starts.
+
 ## v0.1.0-alpha.11
 
 - **The machine-wide game location.** A real StarCraft install records the game

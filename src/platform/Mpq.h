@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace bc {
@@ -40,5 +41,12 @@ class MpqArchive {
  private:
   void* handle_ = nullptr;
 };
+
+// Adds files to an existing archive, uncompressed so any version of
+// Blizzard's Storm can read them. `files` pairs a local path (UTF-8) with
+// the name to store it under. Grows the archive's file table if needed.
+// On failure returns false with a reason in `error`.
+bool addFilesToArchive(const std::string& archive, const std::vector<std::pair<std::string, std::string>>& files,
+                       std::string& error);
 
 } // namespace bc

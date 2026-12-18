@@ -69,6 +69,8 @@ class Installer {
   bool runPatcher(const std::string& patchPath, const std::string& dir);
   void preparePatchTargets(const std::string& dir);
   bool ensureMachineInstallPath(const std::string& dir);
+  bool addRevertSources(const std::string& dir, const std::string& patchPath);
+  void restoreRevertArchive(const std::string& dir);
   void speakDialogs(const std::vector<DWORD>& pids);
   bool installBwapi(const std::string& dir);
   bool installVcRuntime();

@@ -197,4 +197,39 @@ bool MpqArchive::extract(const std::string& name, const std::string& destPath,
   return !ec;
 }
 
+bool addFilesToArchive(const std::string& archive, const std::vector<std::pair<std::string, std::string>>& files,
+                       std::string& error) {
+  HANDLE mpq = nullptr;
+  if (!SFileOpenArchive(toT(archive).c_str(), 0, 0, &mpq)) {
+    error = "can't open " + archive + " for writing: " + winErrorText(SErrGetLastError());
+    return false;
+  }
+  // Make room first: the CD archives' file tables are nearly full.
+  DWORD count = 0, maxCount = 0;
+  SFileGetFileInfo(mpq, SFileMpqNumberOfFiles, &count, sizeof(count), nullptr);
+  SFileGetFileInfo(mpq, SFileMpqMaxFileCount, &maxCount, sizeof(maxCount), nullptr);
+  const DWORD needed = count + static_cast<DWORD>(files.size()) + 16;
+  if (maxCount && needed > maxCount * 3 / 4) {
+    DWORD grown = maxCount;
+    while (grown < needed * 2) grown *= 2;
+    if (!SFileSetMaxFileCount(mpq, grown)) {
+      error = "can't enlarge the file table of " + archive + ": " + winErrorText(SErrGetLastError());
+      SFileCloseArchive(mpq);
+      return false;
+    }
+  }
+  for (const auto& [local, name] : files) {
+    if (!SFileAddFileEx(mpq, toT(local).c_str(), mpqName(name).c_str(), MPQ_FILE_REPLACEEXISTING, 0, 0)) {
+      error = "can't add " + name + " to " + archive + ": " + winErrorText(SErrGetLastError());
+      SFileCloseArchive(mpq);
+      return false;
+    }
+  }
+  if (!SFileCloseArchive(mpq)) {
+    error = "can't finish writing " + archive + ": " + winErrorText(SErrGetLastError());
+    return false;
+  }
+  return true;
+}
+
 } // namespace bc

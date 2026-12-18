@@ -795,6 +795,108 @@ std::string machineInstallPath() {
 }
 }  // namespace
 
+namespace {
+// Lines of "name;value[;flags]" from one of the patch's list files, by
+// lower-case name.
+std::map<std::string, std::string> readPatchList(const MpqArchive& patch, const char* listName) {
+  std::map<std::string, std::string> out;
+  std::string text;
+  if (!patch.read(listName, 1024 * 1024, text)) return out;
+  size_t start = 0;
+  while (start < text.size()) {
+    size_t end = text.find('\n', start);
+    if (end == std::string::npos) end = text.size();
+    std::string line = trim(text.substr(start, end - start));
+    start = end + 1;
+    const size_t a = line.find(';');
+    if (a == std::string::npos || line.empty() || line[0] == '*') continue;
+    const size_t b = line.find(';', a + 1);
+    out[toLower(trim(line.substr(0, a)))] = trim(line.substr(a + 1, b == std::string::npos ? std::string::npos : b - a - 1));
+  }
+  return out;
+}
+
+const char kRevertArchive[] = "BrooDat.mpq";
+const char kRevertBackupSuffix[] = ".blindcraft-original";
+}  // namespace
+
+// Blizzard's updater takes the original of each file that is on both its
+// "hdfiles" and "revert" lists from inside BrooDat.mpq or StarDat.mpq, never
+// from the game folder (bnupdate process.cpp: such files go to the
+// archive-only loader). The CD archives don't hold battle.snp and the like,
+// so the patch fails. BlindCraft adds the game folder's copies of those
+// files to BrooDat.mpq for the length of the patch, keeping the original
+// beside it, and puts the original back afterwards.
+bool Installer::addRevertSources(const std::string& dir, const std::string& patchPath) {
+  restoreRevertArchive(dir);  // a backup left by an interrupted run comes first
+  MpqArchive patch;
+  if (!patch.open(patchPath)) {
+    log("Revert sources: can't open the patch as an archive");
+    return false;
+  }
+  const auto hd = readPatchList(patch, "hdfiles.lst");
+  const auto revert = readPatchList(patch, "revert.lst");
+  patch.close();
+  log("Revert sources: hdfiles.lst " + std::to_string(hd.size()) + " entries, revert.lst " +
+      std::to_string(revert.size()));
+
+  MpqArchive bw, sc;
+  bw.open(joinPath(dir, "BrooDat.mpq"));
+  sc.open(joinPath(dir, "StarDat.mpq"));
+  std::vector<std::pair<std::string, std::string>> add;
+  std::string names;
+  for (const auto& [key, archived] : revert) {
+    const auto disk = hd.find(key);
+    if (disk == hd.end() || archived.empty() || archived.find("..") != std::string::npos ||
+        archived.find(':') != std::string::npos)
+      continue;
+    if ((bw.isOpen() && bw.has(archived)) || (sc.isOpen() && sc.has(archived))) continue;
+    std::string local = disk->second;
+    const std::string var = "$(InstallPath)\\";
+    if (toLower(local).rfind(toLower(var), 0) == 0) local = local.substr(var.size());
+    if (local.find("..") != std::string::npos || local.find(':') != std::string::npos) continue;
+    const std::string path = joinPath(dir, local);
+    if (!fileExists(path)) continue;
+    add.push_back({path, archived});
+    if (add.size() <= 12) names += (names.empty() ? "" : ", ") + archived;
+  }
+  bw.close();
+  sc.close();
+  if (add.empty()) {
+    log("Revert sources: nothing to add");
+    return true;
+  }
+  log("Revert sources: adding " + std::to_string(add.size()) + " files to " + kRevertArchive + " (" + names +
+      (add.size() > 12 ? ", ..." : "") + ")");
+  ctx_.say("INSTALL_REVERT_SOURCES", {arg(static_cast<int>(add.size()))});
+
+  const std::string archive = joinPath(dir, kRevertArchive);
+  const std::string backup = archive + kRevertBackupSuffix;
+  SetFileAttributesW(widen(archive).c_str(), FILE_ATTRIBUTE_NORMAL);
+  if (!CopyFileW(widen(archive).c_str(), widen(backup).c_str(), FALSE)) {
+    log("Revert sources: can't back up " + archive + ": " + winErrorText(GetLastError()));
+    return false;
+  }
+  std::string error;
+  if (!addFilesToArchive(archive, add, error)) {
+    log("Revert sources: " + error);
+    restoreRevertArchive(dir);
+    return false;
+  }
+  log("Revert sources: added; the original is kept as " + backup);
+  return true;
+}
+
+void Installer::restoreRevertArchive(const std::string& dir) {
+  const std::string archive = joinPath(dir, kRevertArchive);
+  const std::string backup = archive + kRevertBackupSuffix;
+  if (!fileExists(backup)) return;
+  if (MoveFileExW(widen(backup).c_str(), widen(archive).c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+    log(std::string("Restored the original ") + kRevertArchive);
+  else
+    log(std::string("Could not restore ") + kRevertArchive + " from " + backup + ": " + winErrorText(GetLastError()));
+}
+
 bool Installer::ensureMachineInstallPath(const std::string& dir) {
   const std::string current = machineInstallPath();
   log("Machine-wide InstallPath: " + (current.empty() ? std::string("not set") : current));
@@ -1004,7 +1106,10 @@ bool Installer::patch(const std::string& dir) {
   // InstallPath that a real install writes; BlindCraft only wrote the
   // per-user one.
   ensureMachineInstallPath(dir);
-  if (!runPatcher(patchPath, dir)) return false;
+  addRevertSources(dir, patchPath);
+  const bool ran = runPatcher(patchPath, dir);
+  restoreRevertArchive(dir);
+  if (!ran) return false;
   const ExeVersion v = starCraftVersions(dir);
   const std::string version = v.product;
   log("StarCraft.exe version after patch: file " + v.file + ", product " + v.product);
@@ -1152,6 +1257,7 @@ std::string joinNames(const std::vector<std::string>& names) {
 
 bool Installer::checkVersion(const std::string& scDir) {
   logPath_ = joinPath(exeDir(), "BlindCraft.log");
+  restoreRevertArchive(scDir);  // in case a patch run was interrupted
   for (;;) {
     const ExeVersion v = starCraftVersions(scDir);
     log("StarCraft.exe in " + scDir + ": file version " + (v.file.empty() ? "unknown" : v.file) +
