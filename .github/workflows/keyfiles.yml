@@ -1,0 +1,30 @@
+# Development only: checks BlindCraft's StarCraft key-file cipher against
+# StarCraft 1.16.1's own routines, run in an emulator. StarCraft.exe is taken
+# from Blizzard's BW-1161 patch for the run and not kept.
+name: keyfiles
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: StormLib and tools
+        run: |
+          git clone --depth 1 --branch v9.40 https://github.com/ladislav-zezula/StormLib.git stormlib
+          cmake -S stormlib -B stormlib/build -DCMAKE_BUILD_TYPE=Release -DSTORM_SKIP_INSTALL=ON -DSTORM_USE_BUNDLED_LIBRARIES=ON -DBUILD_SHARED_LIBS=OFF >/dev/null
+          cmake --build stormlib/build -j4 >/dev/null
+          g++ -O2 -std=c++17 tools/mpqinspect.cpp -Istormlib/src stormlib/build/libstorm.a -lz -lbz2 -o mpqinspect
+          pip install -q unicorn pefile
+      - name: StarCraft 1.16.1 from the patch
+        run: |
+          curl -fsSL -o BW-1161.exe "https://web.archive.org/web/2014id_/http://ftp.blizzard.com/pub/broodwar/patches/PC/BW-1161.exe"
+          echo "96890f59b664eb54dbb3be634f2045e70a4a757e87b405ec4aeeb69d50fb7bb1  BW-1161.exe" | sha256sum -c
+          mkdir -p x && ./mpqinspect BW-1161.exe -x x
+          tail -c +25 x/File00000345.xxx > sc.exe
+      - name: Compare
+        run: |
+          cd tools/keyfiles
+          python3 emu_test.py "$GITHUB_WORKSPACE/sc.exe"
