@@ -32,3 +32,11 @@ jobs:
             file "$f"
             ./mpqinspect "$f" || true
           done
+      - name: Keep the patch files for one day (for local analysis)
+        uses: actions/upload-artifact@v4
+        with:
+          name: patches-1161
+          path: |
+            SC-1161.exe
+            BW-1161.exe
+          retention-days: 1
