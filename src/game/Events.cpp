@@ -70,6 +70,8 @@ void Session::onEvent(const Event& e) {
     case EventType::UnitDestroy: {
       Unit u = e.getUnit();
       if (!u || ignoredType(u->getType())) break;
+      seenEnemies_.erase(u->getID());
+      if (battleDeath(u)) break;  // counted in the battle's report
       if (u->getPlayer() == me) {
         batcher_.add(ctx_.nowMs, "lost", d_.name(u->getType()), u->getTilePosition().x,
                      u->getTilePosition().y);
@@ -77,7 +79,6 @@ void Session::onEvent(const Event& e) {
                  ctx_.config.getBool("announce_kills", true)) {
         batcher_.add(ctx_.nowMs, "killed", d_.name(u->getType()));
       }
-      seenEnemies_.erase(u->getID());
       break;
     }
     case EventType::UnitDiscover:
@@ -101,6 +102,7 @@ void Session::unitReady(Unit u) {
       t == UnitTypes::Zerg_Lurker_Egg)
     return;
   if (!announcedReady_.insert({u->getID(), t.getID()}).second) return;
+  rallyNewUnit(u);
   if (announcedReady_.size() > 20000) announcedReady_.clear();  // bounded in marathon games
   batcher_.add(ctx_.nowMs, t.isBuilding() ? "built" : "ready", d_.name(t));
 }
@@ -139,7 +141,9 @@ void Session::flushBatches() {
 
 void Session::tick() {
   pruneSelection();
-  checkUnderAttack();
+  runHelpers();
+  // Battle summaries replace the separate "under attack" alerts.
+  if (!helperOn("battles")) checkUnderAttack();
   checkSupply();
   checkIdleWorkers();
   checkResearch();

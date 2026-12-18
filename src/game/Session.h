@@ -100,6 +100,35 @@ class Session {
   void cycleLanguage();
   void writeMissingTranslations();
 
+  // ---- optional helpers (Helpers.cpp), all off unless switched on
+  bool helperOn(const char* name) const;
+  void runHelpers();
+  void helperWorkers();
+  void helperProduce();
+  void helperSupply();
+  void helperBattles();
+  // A Battle-summary area containing this tile counts the death; true if
+  // it did (then the usual lost/killed announcement is skipped).
+  bool battleDeath(BWAPI::Unit u);
+  void rallyNewUnit(BWAPI::Unit u);
+  void setRally(BWAPI::TilePosition p);
+  void toggleKeepTraining(BWAPI::UnitType producer, BWAPI::UnitType t, const std::vector<BWAPI::Unit>& units);
+  BWAPI::TilePosition autoSpot(BWAPI::UnitType type, BWAPI::TilePosition around, BWAPI::Unit worker) const;
+  void noteManual(const std::vector<BWAPI::Unit>& units, bool manual);
+  void openHelpersMenu(size_t at = 0);
+  std::string battleList(const std::vector<BWAPI::Unit>& units) const;
+  std::set<int> manual_;                    // workers the player sent somewhere themselves
+  std::map<int, BWAPI::UnitType> keepTraining_;  // building id -> what it keeps making
+  bool supplyWarned_ = false;
+  uint64_t lastSupplyBuildMs_ = 0;
+  BWAPI::TilePosition rally_ = BWAPI::TilePositions::Invalid;
+  struct Battle {
+    int sx = 0, sy = 0;
+    uint64_t startMs = 0, reportMs = 0, activeMs = 0;
+    int lost = 0, killed = 0;
+  };
+  std::vector<Battle> battles_;
+
   // ---- about this map (MapInfo.cpp)
   void openMapInfo();
   std::vector<std::string> mapInfoLines();

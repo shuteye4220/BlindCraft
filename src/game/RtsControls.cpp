@@ -623,6 +623,24 @@ bool Session::rtsKey(const KeyEvent& k) {
     return true;
   }
 
+  // ---- rally square (helper)
+  if (vk == 'M' && !alt && !(ctrl && !shift)) {
+    if (ctrl && shift) {
+      setRally(TilePositions::Invalid);
+    } else if (shift) {
+      if (!rally_.isValid()) {
+        ctx_.audio.error();
+        ctx_.say("RALLY_NONE");
+      } else {
+        zoom_ = false;
+        setSquare(rally_.x / squareSize(), rally_.y / squareSize(), true);
+      }
+    } else {
+      setRally(target_ && target_->exists() ? target_->getTilePosition() : cursor_);
+    }
+    return true;
+  }
+
   // ---- building layer
   if (vk == 'B' && !ctrl && !alt) {
     findBuildSquare(shift ? -1 : 1);

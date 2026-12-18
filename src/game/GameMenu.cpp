@@ -44,6 +44,7 @@ void Session::openGameMenu() {
 
   game.items.push_back({ctx_.t("GM_RETURN"), [this] { ctx_.say("GAME_MENU_CLOSED"); }});
   game.items.push_back({ctx_.t("MAP_ABOUT"), [this] { openMapInfo(); }});
+  if (!replay) game.items.push_back({ctx_.t("HELPERS"), [this] { openHelpersMenu(); }});
   game.items.push_back({Broodwar->isPaused() ? ctx_.t("GM_RESUME") : ctx_.t("GM_PAUSE"), [this] { togglePause(); }});
   if (!multi) {
     game.items.push_back({ctx_.t("GM_FASTER"), [this] { changeSpeed(+1); }, true});

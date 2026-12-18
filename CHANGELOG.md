@@ -2,6 +2,16 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.22
+
+- **Optional helpers**, all off until switched on in the game menu (F10,
+  Helpers): a worker autopilot (idle workers go mining, gas gets 3 workers,
+  workers you sent elsewhere are left alone), keep producing (buildings keep
+  training a unit you choose), a supply helper (warns early, or also builds
+  supply), a rally square for new soldiers (M, Shift+M, Ctrl+Shift+M), and
+  battle summaries (one running report per fight, with losses, kills and
+  who is winning). They only use what's on screen. See `docs/KEYS.md`.
+
 ## v0.1.0-alpha.21
 
 - **Where can I build?** A building layer for pylon power and creep (and

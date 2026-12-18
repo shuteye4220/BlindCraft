@@ -126,6 +126,38 @@ Terran buildings can't go on creep. BlindCraft tells you where you can build:
 Enter puts the building on the best spot of your square; if the square has
 no room it looks up to 12 tiles around.
 
+### Helpers (optional)
+
+All off until you switch them on in the game menu (F10, Helpers). They only
+do what you could do yourself with what's on screen, so they're fair in
+multiplayer too. Settings are `helper_workers`, `helper_produce`,
+`helper_supply` (off, warn, build) and `helper_battles` in `blindcraft.ini`.
+
+- **Worker autopilot**: idle workers near a base go to the least busy mineral
+  field, and each finished gas building gets 3 workers. Workers you send
+  somewhere yourself (move, attack, stop, hold, a scout far from home) are
+  left alone until you send them back to minerals or gas, or to build.
+- **Keep producing**: with it on, a building's orders (A, or Enter in the
+  classic keys) include "Keep training Probe" and so on. The building then
+  trains one at a time whenever you can afford it. Choose it again to stop;
+  the Helpers menu can stop them all.
+- **Supply helper**: "warns early" says when supply will run out soon,
+  allowing for how many buildings are producing; "warns and builds supply"
+  also builds a Pylon or Supply Depot near your main base (clear of the
+  mineral line) or makes an Overlord.
+- **Rally square**: new soldiers attack-move to it (transports and other
+  units that can't fight just move). On while one is set.
+- **Battle summaries**: one report per fight, when it starts, every 8 seconds
+  and when it ends: what you and the enemy have there, losses and kills, and
+  whether you're winning, by what the units cost and how hurt they are. They
+  replace the separate "under attack", lost and killed messages there.
+
+| Key | What it does |
+|---|---|
+| M | Rally square here (the target's tile, or your square) |
+| Shift+M | Go to the rally square |
+| Ctrl+Shift+M | Clear the rally square |
+
 ### Information
 
 | Key | What it does |

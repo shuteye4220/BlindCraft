@@ -71,6 +71,12 @@ void Session::command(char which, bool queue) {
   const Position pos = tileCentre(cursor_);
   Unit target = unitAtCursor();
   const bool enemyTarget = target && d_.kindOf(target) == ObjectKind::Enemy;
+  // Workers you send somewhere yourself are left alone by the worker
+  // autopilot until you put them back on minerals or gas (or to building).
+  const bool toWork = which == 'G' && target &&
+                      (target->getType().isMineralField() || target->getType().isRefinery() ||
+                       target->getType().isResourceDepot());
+  noteManual(units, !toWork);
   int accepted = 0;
   for (Unit u : units) {
     bool ok = false;
@@ -231,6 +237,15 @@ Menu Session::actionMenu(const std::vector<Unit>& units) {
         }});
       } else {
         page.items.push_back({label, [this, t] { train(t); }, true});
+        if (helperOn("produce")) {
+          bool already = false;
+          for (Unit u : units) {
+            auto k = keepTraining_.find(u->getID());
+            if (u->getType() == pt && k != keepTraining_.end() && k->second == t) already = true;
+          }
+          page.items.push_back({ctx_.t(already ? "KEEP_TRAINING_STOP_ITEM" : "KEEP_TRAINING_ITEM", {d_.name(t)}),
+                                [this, units, t, pt] { toggleKeepTraining(pt, t, units); }});
+        }
       }
     }
     for (TechType tech : TechTypes::allTechTypes()) {
@@ -390,6 +405,7 @@ void Session::placeBuilding(Unit worker, UnitType type) {
     ctx_.sayText(d_.lastError());
     return;
   }
+  noteManual({worker}, false);
   const Bearing b = bearing(cursor_.x, cursor_.y, spot.x + type.tileWidth() / 2,
                             spot.y + type.tileHeight() / 2, 1);
   const std::string offset = b.dir == Compass::Here
