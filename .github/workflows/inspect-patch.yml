@@ -26,25 +26,18 @@ jobs:
           sha256sum *.exe || true
       - name: Inspect
         run: |
-          sudo apt-get install -y -qq radare2 >/dev/null 2>&1 || true
+          F='font\font.gid font\font.clu font\font8.fnt font\font10.fnt font\font16.fnt patch_rt.mpq Patch_rt.mpq files\patch_rt.mpq'
+          echo "---- outer patch"
+          ./mpqinspect BW-1161.exe -L $F | sort -u
           mkdir -p x && ./mpqinspect BW-1161.exe -x x
-          # Full files carry a 24-byte header; find the programs among them.
-          mkdir -p progs
+          mkdir -p mpqs
           for f in x/*; do
-            if [ "$(dd if="$f" bs=1 skip=24 count=2 2>/dev/null)" = "MZ" ]; then
-              tail -c +25 "$f" > "progs/$(basename "$f").bin"
-            fi
+            if [ "$(dd if="$f" bs=1 skip=24 count=3 2>/dev/null | tr -d '\0')" = "MPQ" ]; then tail -c +25 "$f" > "mpqs/$(basename "$f").mpq"; fi
           done
-          for p in progs/*; do
-            echo "$p $(stat -c %s "$p") $(strings -n 6 "$p" | grep -i -c 'font\\font') $(strings -el "$p" | grep -m1 -A1 -i 'ProductVersion' | tail -1)"
+          echo "---- embedded archives with fonts or rez"
+          for m in mpqs/*; do
+            r=$(./mpqinspect "$m" -L 'font\font.gid' 'font\font8.fnt' 'rez\gluCmpgn.bin' 'arr\units.dat' | sort -u | tr '\n' ' ')
+            [ -n "$r" ] && echo "$m $(stat -c %s "$m"): $r"
           done
-          sc=progs/File00000345.xxx.bin
-          echo "==== caller of the font.gid loader"
-          r2 -q -c "aaa; pd -40 @ 0x4dad2c; pd 12 @ 0x4dad2c" "$sc" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150
-          echo "==== GetUserDefaultLangID users"
-          for x in $(r2 -q -c "aaa; axt @ sym.imp.KERNEL32.dll_GetUserDefaultLangID" "$sc" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -o '0x4[0-9a-f]\{5\}' | sort -u | head -4); do
-            echo "== at $x"
-            r2 -q -c "aaa; pd -12 @ $x; pd 40 @ $x" "$sc" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150
-          done
-          echo "==== Storm SFileSetLocale (ordinal 272) callers"
-          r2 -q -c "aaa; ii~Ordinal_272" "$sc" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g'
+          echo "---- the biggest entries"
+          ls -S -l x | head -12

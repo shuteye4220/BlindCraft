@@ -97,6 +97,24 @@ int main(int argc, char** argv) {
     SFileCloseArchive(mpq);
     return 0;
   }
+  if (argc >= 4 && std::string(argv[2]) == "-L") {
+    // Names under any common language tag: mpqinspect archive -L name...
+    static const unsigned kTry[] = {0, 0x409, 0x809, 0x1009, 0x407, 0x40a, 0x40c, 0x410, 0x416, 0x412, 0x404, 0x804, 0x411};
+    for (int i = 3; i < argc; ++i)
+      for (unsigned lc : kTry) {
+        SFileSetLocale(lc);
+        HANDLE f = nullptr;
+        if (SFileOpenFileEx(mpq, argv[i], 0, &f)) {
+          LCID got = 0;
+          SFileGetFileInfo(f, SFileInfoLocale, &got, sizeof(got), nullptr);
+          std::printf("FOUND %s locale %04x size %u\n", argv[i], static_cast<unsigned>(got), SFileGetFileSize(f, nullptr));
+          SFileCloseFile(f);
+        }
+      }
+    SFileSetLocale(0);
+    SFileCloseArchive(mpq);
+    return 0;
+  }
   if (argc >= 4 && std::string(argv[2]) == "-t") {
     // Print whole text files by name: mpqinspect archive -t name...
     for (int i = 3; i < argc; ++i) {
