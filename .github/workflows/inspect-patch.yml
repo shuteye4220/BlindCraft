@@ -34,9 +34,6 @@ jobs:
           addr=$(r2 -q -c 'izz~unable to load file' x/File00000220.exe 2>/dev/null | grep -i "from %s" | head -1 | awk '{print $3}')
           echo "string at $addr"
           r2 -q -c "aaa; axt @ $addr" x/File00000220.exe 2>/dev/null | head
-          r2 -q -c "aaa; pdf @ fcn.00406360" x/File00000220.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150
-          echo "---- writers of the two base paths"
-          r2 -q -c "aaa; axt @ 0x45d940; axt @ 0x45d93c" x/File00000220.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g'
-          for a in $(r2 -q -c "aaa; axt @ 0x45d940; axt @ 0x45d93c" x/File00000220.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -o '0x4[0-9a-f]\{5\}' | sort -u | head -12); do
-            echo "== around $a"; r2 -q -c "aaa; pd -14 @ $a; pd 4 @ $a" x/File00000220.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150
-          done
+          echo "==== table fill A"; r2 -q -c "aaa; pd -40 @ 0x40a063; pd 12 @ 0x40a063" x/File00000220.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150
+          echo "==== table fill B"; r2 -q -c "aaa; pd -40 @ 0x40a113; pd 12 @ 0x40a113" x/File00000220.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150
+          echo "==== lookup A at start"; r2 -q -c "aaa; pd -30 @ 0x40a170; pd 30 @ 0x40a170" x/File00000220.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150
