@@ -29,13 +29,14 @@ jobs:
           sudo apt-get install -y -qq radare2 >/dev/null 2>&1 || true
           mkdir -p x && ./mpqinspect BW-1161.exe -x x
           tail -c +25 x/File00000345.xxx > sc.exe
-          echo "---- strings about the key"
-          strings -n 4 -t x sc.exe | grep -i -E 'clh|cdkey|cd key|owner|font\.|\.gid' | head -20
-          echo "==== check fcn.004d9ba0"
-          r2 -q -c "aaa; pdf @ fcn.004d9ba0" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150 | head -60
-          echo "==== rest of the loader fcn.004d9eb0"
-          r2 -q -c "aaa; pdf @ fcn.004d9eb0" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150 | sed -n '30,120p'
-          echo "==== callers of the key getter fcn.004d9cd0, around each call"
-          for a in 0x470a08 0x471d5e 0x472009 0x486161 0x4d3aa5; do
-            echo "== $a"; r2 -q -c "aaa; pd -8 @ $a; pd 10 @ $a" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -E 'str\.|call|test|je |jne ' | cut -c1-150
+          echo "---- mapdata.dat in StarCraft 1.16.1"
+          a=$(r2 -q -c 'izz~mapdata' sc.exe 2>/dev/null | head -1 | awk '{print $3}')
+          echo "string at $a"
+          for x in $(r2 -q -c "aaa; axt @ $a" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -o '0x[0-9a-f]\{6,8\}' | sort -u | head -4); do
+            echo "== reference at $x"
+            r2 -q -c "aaa; pd -6 @ $x; pd 6 @ $x; pxw 64 @ $x" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150
           done
+          echo "---- the arr table around the string's references (name, buffer, size)"
+          r2 -q -c "aaa; axt @ $a" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g'
+          echo "---- mapdata.dat in the patch"
+          ./mpqinspect BW-1161.exe -t patch.lst hdfiles.lst revert.lst | tr -d '\r' | grep -i -n 'mapdata\|arr\\' | head
