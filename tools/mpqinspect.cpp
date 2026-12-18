@@ -31,6 +31,31 @@ int main(int argc, char** argv) {
     std::printf("not an MPQ (error %u)\n", SErrGetLastError());
     return 1;
   }
+  if (argc >= 4 && std::string(argv[2]) == "-h") {
+    // Header bytes of named files: mpqinspect archive -h name...
+    for (int i = 3; i < argc; ++i) {
+      HANDLE f = nullptr;
+      if (!SFileOpenFileEx(mpq, argv[i], 0, &f)) {
+        std::printf("%s: not found\n", argv[i]);
+        continue;
+      }
+      const DWORD size = SFileGetFileSize(f, nullptr);
+      std::vector<unsigned char> buf(160);
+      DWORD got = 0;
+      SFileReadFile(f, buf.data(), static_cast<DWORD>(buf.size()), &got, nullptr);
+      SFileCloseFile(f);
+      std::printf("%s: %u bytes\n", argv[i], size);
+      for (DWORD o = 0; o < got; o += 16) {
+        std::printf("  %04x ", o);
+        for (DWORD j = o; j < o + 16 && j < got; ++j) std::printf("%02x ", buf[j]);
+        std::printf(" ");
+        for (DWORD j = o; j < o + 16 && j < got; ++j) std::printf("%c", buf[j] >= 32 && buf[j] < 127 ? buf[j] : '.');
+        std::printf("\n");
+      }
+    }
+    SFileCloseArchive(mpq);
+    return 0;
+  }
   const bool extract = argc >= 4 && std::string(argv[2]) == "-x";
   SFILE_FIND_DATA fd;
   std::vector<std::pair<std::string, DWORD>> files;
