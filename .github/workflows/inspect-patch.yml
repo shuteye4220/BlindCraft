@@ -34,9 +34,8 @@ jobs:
           addr=$(r2 -q -c 'izz~unable to load file' x/File00000220.exe 2>/dev/null | grep -i "from %s" | head -1 | awk '{print $3}')
           echo "string at $addr"
           r2 -q -c "aaa; axt @ $addr" x/File00000220.exe 2>/dev/null | head
-          echo "==== loader c600"
-          r2 -q -c "aaa; pdf @ fcn.0040c600" x/File00000220.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150 | head -90
-          echo "==== loader c740 (disk)"
-          r2 -q -c "aaa; pdf @ fcn.0040c740" x/File00000220.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150 | head -60
-          echo "==== archive list builder c690"
-          r2 -q -c "aaa; pdf @ fcn.0040c690" x/File00000220.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150 | head -40
+          echo "==== archive list users"
+          r2 -q -c "aaa; axt @ 0x45dad0" x/File00000220.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g'
+          for f in $(r2 -q -c "aaa; axt @ 0x45dad0" x/File00000220.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | awk '{print $1}' | grep '^fcn' | sort -u); do
+            echo "==== $f"; r2 -q -c "aaa; pdf @ $f" x/File00000220.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -E '0x10\]|str\.|call|0x45dad0|push' | cut -c1-150 | head -45
+          done
