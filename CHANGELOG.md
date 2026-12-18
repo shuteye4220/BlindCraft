@@ -2,6 +2,22 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.19
+
+- **Brood War is switched on with your CD key.** StarCraft 1.16.1 only opens
+  `BrooDat.mpq` (Brood War's data) when an encrypted marker, `font\\font.ccd`,
+  decrypts with the CD key stored in `font\\font.gid`. Blizzard's installer
+  writes these from the key you type. Without them StarCraft ran as the
+  original game on Brood War's patch and stopped with Data File Errors
+  (`mapdata.dat`, `sfxdata.dat`). BlindCraft now asks for your CD key once and
+  writes `font.gid`, `font.clh` (owner name: your Windows user name) and
+  `font.ccd` into `patch_rt.mpq`, replacing alpha.17's placeholders. The key
+  is kept nowhere else and is never logged.
+- The format (Blizzard's SHA-0 variant, IDEA and their container) was worked
+  out from StarCraft 1.16.1's own routines and checked against them in an
+  emulator: StarCraft's startup check accepts BlindCraft's files. See
+  `docs/KEYFILES.md`.
+
 ## v0.1.0-alpha.18
 
 - **"Data File Error ... arr\\mapdata.dat ... command length is incorrect".**

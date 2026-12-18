@@ -165,6 +165,7 @@ wine BlindCraft.exe
 | Problem | Fix |
 |---|---|
 | "StarCraft 1.16.1 was not found" | Put BlindCraft in the StarCraft folder, or set `starcraft_path` in `blindcraft.ini`. |
+| "Data File Error ... arr\\mapdata.dat" or "arr\\sfxdata.dat" | StarCraft is running without Brood War because the CD key files are missing. BlindCraft asks for your CD key before starting StarCraft; see [KEYFILES.md](KEYFILES.md). |
 | "Data File Error ... font\\font.gid" | Windows is using UTF-8 (or an Asian code page) for non-Unicode programs. Run `intl.cpl`, Administrative tab, Change system locale, uncheck "Beta: Use Unicode UTF-8 for worldwide language support" (or pick an English locale), and restart Windows. BlindCraft warns about this before starting StarCraft. |
 | "StarCraft could not load BWAPI.dll" | Install the 32-bit Visual C++ runtime (see above). |
 | "Could not load BWAPI" | Check `bwapi-data\BWAPI.dll`. Some antivirus programs block DLL injection; allow `BlindCraft.exe`. |

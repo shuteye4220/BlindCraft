@@ -13,6 +13,7 @@
 
 #include "../core/ChkInfo.h"
 #include "../core/Crc32.h"
+#include "../core/StarKey.h"
 #include "../core/IsoImage.h"
 #include "../platform/Download.h"
 #include "../platform/Launcher.h"
@@ -1307,17 +1308,8 @@ namespace {
 // Fonts StarCraft 1.16.1 loads from its archives right after opening them
 // (gamedata.cpp/grid.cpp: "font\%s.gid"; font.cpp: "font\%s.fnt" for
 // font8..font16x), without a language tag. The rest are added when found.
-const char* const kFontsRequired[] = {"font.gid",   "font.clh",   "font8.fnt",  "font10.fnt",
-                                      "font14.fnt", "font16.fnt", "font16x.fnt"};
+const char* const kFontsRequired[] = {"font8.fnt", "font10.fnt", "font14.fnt", "font16.fnt", "font16x.fnt"};
 const char* const kFontsOptional[] = {"font12.fnt", "font32.fnt", "font50.fnt"};
-// font.gid and font.clh aren't game data: Blizzard's CD installer writes
-// them into StarDat.mpq from the CD key and owner name typed during setup
-// (encrypted). StarCraft 1.16.1 must find both at start (grid.cpp loader,
-// fcn 0x4d9eb0) but only decodes them when it needs the key, e.g. for
-// Battle.net, and treats a file that doesn't decode as "no key" (the check
-// fcn 0x4d9ba0 returns 0; every caller of the key getter tests for that).
-// So without a CD install, a placeholder of each is enough offline.
-const size_t kPlaceholderBytes = 64;
 // Where the CDs keep them: the game's own names, the installer's "files\"
 // copies, and the setup program's copies.
 const char* const kFontFolders[] = {"font\\", "files\\font\\", "setupdat\\font\\"};
@@ -1417,24 +1409,7 @@ void Installer::repairMissingFonts(const std::string& scDir) {
       DeleteFileW(widen(inner).c_str());
     }
   }
-  for (auto it = wanted.begin(); it != wanted.end();) {
-    if (*it == "font.gid" || *it == "font.clh") {
-      const std::string out = joinPath(temp, std::to_string(add.size()) + ".bin");
-      FILE* f = nullptr;
-      if (_wfopen_s(&f, widen(out).c_str(), L"wb") == 0 && f) {
-        const std::vector<unsigned char> zeros(kPlaceholderBytes, 0);
-        std::fwrite(zeros.data(), 1, zeros.size(), f);
-        std::fclose(f);
-        log("Fonts: font\\" + *it + " is made by Blizzard's CD installer from the CD key; adding a placeholder "
-            "(enough offline; Battle.net would need the real one)");
-        add.push_back({out, "font\\" + *it});
-        it = wanted.erase(it);
-        continue;
-      }
-    }
-    log("Fonts: font\\" + *it + " not found on either CD");
-    ++it;
-  }
+  for (const auto& f : wanted) log("Fonts: font\\" + f + " not found on either CD");
 
   if (!add.empty()) {
     const std::string archive = joinPath(scDir, kFontArchive);
@@ -1524,10 +1499,106 @@ void Installer::repairStartupData(const std::string& scDir) {
   fs::remove_all(pathFromUtf8(temp), ec);
 }
 
+// Blizzard's CD installer stores the CD key (font\font.gid), the owner's
+// name (font\font.clh) and, for Brood War, a marker encrypted with the key
+// (font\font.ccd) in the game's data. StarCraft 1.16.1 won't start without
+// the first two, and only opens BrooDat.mpq, i.e. runs as Brood War, when
+// the marker decrypts with the key (fcn 0x4d9d60). BlindCraft writes them
+// from the player's own CD key into patch_rt.mpq, which StarCraft reads
+// first. The key is kept nowhere else and never logged.
+bool Installer::ensureKeyFiles(const std::string& scDir) {
+  namespace sk = starkey;
+  auto readFile = [&](const char* name, sk::Bytes& out) {
+    for (const char* a : {"patch_rt.mpq", "StarDat.mpq"}) {  // what StarCraft would get
+      MpqArchive m;
+      std::string data;
+      if (m.open(joinPath(scDir, a)) && m.has(name) && m.read(name, 64 * 1024, data)) {
+        out.assign(data.begin(), data.end());
+        return true;
+      }
+    }
+    return false;
+  };
+  sk::Bytes gid, clh, ccd;
+  const bool haveGid = readFile("font\\font.gid", gid), haveClh = readFile("font\\font.clh", clh),
+             haveCcd = readFile("font\\font.ccd", ccd);
+  const bool gidOk = haveGid && sk::readGid(gid).has_value();
+  const bool clhOk = haveClh && sk::decrypt(sk::fileKey(), clh).has_value();
+  const bool ccdOk = gidOk && haveCcd && sk::ccdMatches(gid, ccd);
+  log(std::string("CD key files: font.gid ") + (gidOk ? "valid" : haveGid ? "not valid" : "missing") +
+      ", font.clh " + (clhOk ? "valid" : haveClh ? "not valid" : "missing") + ", Brood War marker " +
+      (ccdOk ? "valid" : haveCcd ? "not valid" : "missing"));
+  if (gidOk && clhOk && ccdOk) return true;
+
+  std::string cdKey;
+  for (;;) {
+    const int c = ask(ctx_.t("CDKEY_QUESTION"), {ctx_.t("CDKEY_TYPE"), ctx_.t("CDKEY_SKIP")});
+    if (c != 0) {
+      log("CD key files: skipped by the player");
+      ctx_.say("CDKEY_SKIPPED");
+      return false;
+    }
+    std::string typed;
+    if (!askLine(ctx_.t("CDKEY_PROMPT"), typed)) continue;
+    cdKey = sk::normalizeCdKey(typed);
+    if (cdKey.empty()) {
+      ctx_.audio.error();
+      ctx_.say("CDKEY_BAD_FORMAT");
+      continue;
+    }
+    if (!sk::cdKeyChecksumOk(cdKey) &&
+        ask(ctx_.t("CDKEY_CHECKSUM"), {ctx_.t("CDKEY_RETYPE"), ctx_.t("CDKEY_USE_ANYWAY")}) == 0)
+      continue;
+    break;
+  }
+  wchar_t name[256] = {};
+  DWORD len = 256;
+  std::string owner = GetUserNameW(name, &len) ? narrow(name) : std::string();
+  if (owner.empty()) owner = "BlindCraft player";
+
+  const std::string temp = joinPath(scDir, "bc-keys.tmp");
+  std::error_code ec;
+  fs::create_directories(pathFromUtf8(temp), ec);
+  std::vector<std::pair<std::string, std::string>> add;
+  const std::pair<const char*, sk::Bytes> files[] = {
+      {"font\\font.gid", sk::makeGid(cdKey)}, {"font\\font.clh", sk::makeClh(owner)}, {"font\\font.ccd", sk::makeCcd(cdKey)}};
+  bool written = true;
+  for (const auto& [archived, bytes] : files) {
+    const std::string out = joinPath(temp, std::to_string(add.size()) + ".bin");
+    FILE* f = nullptr;
+    if (_wfopen_s(&f, widen(out).c_str(), L"wb") != 0 || !f) {
+      written = false;
+      break;
+    }
+    written = std::fwrite(bytes.data(), 1, bytes.size(), f) == bytes.size() && written;
+    std::fclose(f);
+    add.push_back({out, archived});
+  }
+  std::string error;
+  const std::string patchRt = joinPath(scDir, "patch_rt.mpq");
+  const std::string backup = patchRt + ".before-keys";
+  if (written && !fileExists(backup)) CopyFileW(widen(patchRt).c_str(), widen(backup).c_str(), TRUE);
+  SetFileAttributesW(widen(patchRt).c_str(), FILE_ATTRIBUTE_NORMAL);
+  const bool ok = written && addFilesToArchive(patchRt, add, error);
+  for (const auto& entry : add) DeleteFileW(widen(entry.first).c_str());
+  fs::remove_all(pathFromUtf8(temp), ec);
+  SecureZeroMemory(&cdKey[0], cdKey.size());
+  if (!ok) {
+    log("CD key files: could not write them: " + (error.empty() ? std::string("temporary file") : error));
+    ctx_.audio.error();
+    ctx_.say("CDKEY_WRITE_FAILED");
+    return false;
+  }
+  log("CD key files: written to patch_rt.mpq (original kept as " + backup + ")");
+  ctx_.say("CDKEY_DONE");
+  return true;
+}
+
 bool Installer::prepareLaunch(const std::string& scDir) {
   logPath_ = joinPath(exeDir(), "BlindCraft.log");
   logArchiveInventory(scDir);
   repairMissingFonts(scDir);
+  ensureKeyFiles(scDir);
   repairStartupData(scDir);
 
   // With a multi-byte Windows code page (most often Windows 11's "Beta: Use

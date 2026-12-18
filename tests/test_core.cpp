@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -16,6 +17,7 @@
 #include "core/Direction.h"
 #include "core/EventBatcher.h"
 #include "core/Crc32.h"
+#include "core/StarKey.h"
 #include "core/IniFile.h"
 #include "core/IsoImage.h"
 #include "core/Lang.h"
@@ -346,6 +348,49 @@ void testCrc32() {
   CHECK_EQ(crc32("", 0), 0u);
 }
 
+std::string hexOf(const bc::starkey::Bytes& b) {
+  static const char* d = "0123456789abcdef";
+  std::string out;
+  for (auto c : b) {
+    out += d[c >> 4];
+    out += d[c & 15];
+  }
+  return out;
+}
+
+void testStarKey() {
+  namespace sk = bc::starkey;
+  // Known answers, produced by the Python reference that StarCraft 1.16.1's
+  // own routines accept (tools/keyfiles, run in CI).
+  CHECK_EQ(hexOf(sk::makeGid("1234567890123")),
+           std::string("24ff7020f273c07ae490b9a1822c3c1ecab9d764b3751877f6aff8aea5fceb7c527fb680e100c08468d562384ce8c5396f8397026095151acab9d764b3751877d831d7e2000d0000"));
+  CHECK_EQ(hexOf(sk::makeCcd("1234567890123")),
+           std::string("5e5421b4b958cdf55f099da8d406233cde1bf0589bfd7f043b0940783347ef95ebd710253d2aeb4135c2b5fe9164fe9f5f099da8d406233cde1bf0589bfd7f0470cf665100060000"));
+  CHECK_EQ(sk::fileKey().size(), size_t(19));
+  CHECK(sk::readGid(sk::makeGid("1234567890123")) == std::optional<std::string>("1234567890123"));
+  CHECK(sk::ccdMatches(sk::makeGid("1234567890123"), sk::makeCcd("1234567890123")));
+  CHECK(!sk::ccdMatches(sk::makeGid("1234567890123"), sk::makeCcd("1234567890124")));
+  CHECK(!sk::readGid(sk::Bytes(64, 0)));  // alpha.17's placeholder
+  CHECK(!sk::readGid(sk::Bytes(6, 's')));
+  CHECK(sk::decrypt(sk::fileKey(), sk::makeClh("Ann")) == std::optional<std::string>("Ann"));
+  // Longer than one block, and exactly one block.
+  const std::string longText(150, 'x'), block(64, 'y');
+  CHECK(sk::decrypt("k", sk::encrypt("k", longText)) == std::optional<std::string>(longText));
+  CHECK(sk::decrypt("k", sk::encrypt("k", block)) == std::optional<std::string>(block));
+  // Typed keys.
+  CHECK_EQ(sk::normalizeCdKey("1234-56789-0123"), std::string("1234567890123"));
+  CHECK_EQ(sk::normalizeCdKey(" abcd efgh jkmn pqrt vwxy 2346 78 "), std::string("ABCDEFGHJKMNPQRTVWXY234678"));
+  CHECK_EQ(sk::normalizeCdKey("1234-5678"), std::string());
+  CHECK_EQ(sk::normalizeCdKey("1234-56789-012x"), std::string());
+  CHECK(sk::cdKeyChecksumOk("ABCDEFGHJKMNPQRTVWXY234678"));
+  // A 13-digit key whose check digit fits, and the same with it changed.
+  std::string k = "123456789012";
+  uint32_t x = 3;
+  for (char c : k) x += (2 * x) ^ uint32_t(c - '0');
+  CHECK(sk::cdKeyChecksumOk(k + char('0' + x % 10)));
+  CHECK(!sk::cdKeyChecksumOk(k + char('0' + (x + 1) % 10)));
+}
+
 int main() {
   testText();
   testLang();
@@ -359,6 +404,7 @@ int main() {
   testChk();
   testIni();
   testCrc32();
+  testStarKey();
   std::printf("%d checks, %d failures\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;
 }

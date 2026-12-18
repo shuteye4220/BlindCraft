@@ -23,6 +23,7 @@ option(BLINDCRAFT_TESTS_ONLY "Build only the portable core and its tests" OFF)
 add_library(blindcraft_core STATIC
   src/core/ChkInfo.cpp
   src/core/Crc32.cpp
+  src/core/StarKey.cpp
   src/core/CmdLine.cpp
   src/core/Config.cpp
   src/core/Direction.cpp
