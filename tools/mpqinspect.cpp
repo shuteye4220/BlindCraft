@@ -97,6 +97,16 @@ int main(int argc, char** argv) {
     SFileCloseArchive(mpq);
     return 0;
   }
+  if (argc >= 4 && std::string(argv[2]) == "-t") {
+    // Print whole text files by name: mpqinspect archive -t name...
+    for (int i = 3; i < argc; ++i) {
+      const auto b = readAll(mpq, argv[i], 4 * 1024 * 1024);
+      std::printf("===== %s (%zu bytes)\n%.*s\n", argv[i], b.size(), static_cast<int>(b.size()),
+                  reinterpret_cast<const char*>(b.data()));
+    }
+    SFileCloseArchive(mpq);
+    return 0;
+  }
   if (argc >= 4 && std::string(argv[2]) == "-p") {
     // Full hex of some entries (first 512 bytes): mpqinspect archive -p name...
     for (int i = 3; i < argc; ++i) {

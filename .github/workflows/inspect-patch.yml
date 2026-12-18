@@ -26,16 +26,12 @@ jobs:
           sha256sum *.exe || true
       - name: Inspect
         run: |
-          mkdir -p x && ./mpqinspect BW-1161.exe -x x
-          ls -l x/File00000220.exe
-          sudo apt-get install -y -qq radare2 >/dev/null 2>&1 || pip install --quiet r2pipe
-          which r2 || which radare2
-          r2 -q -e bin.relocs.apply=true -c 'aa; izz~unable to load file' x/File00000220.exe 2>/dev/null | head
-          addr=$(r2 -q -c 'izz~unable to load file' x/File00000220.exe 2>/dev/null | grep -i "from %s" | head -1 | awk '{print $3}')
-          echo "string at $addr"
-          r2 -q -c "aaa; axt @ $addr" x/File00000220.exe 2>/dev/null | head
-          echo "==== archive list users"
-          r2 -q -c "aaa; axt @ 0x45dad0" x/File00000220.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g'
-          for f in $(r2 -q -c "aaa; axt @ 0x45dad0" x/File00000220.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | awk '{print $1}' | grep '^fcn' | sort -u); do
-            echo "==== $f"; r2 -q -c "aaa; pdf @ $f" x/File00000220.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -E '0x10\]|str\.|call|0x45dad0|push' | cut -c1-150 | head -45
-          done
+          ./mpqinspect BW-1161.exe -t patch.lst revert.lst hdfiles.lst optional.lst rename.lst | tr -d '\r' > lists.txt
+          wc -l lists.txt
+          echo "---- lines mentioning archives or fonts"
+          grep -n -i -E '\.mpq|font|^=====' lists.txt | head -120
+          echo "---- patch.lst targets by kind"
+          awk '/^===== patch.lst/{p=1;next} /^=====/{p=0} p' lists.txt | awk -F';' '{split($2,a,"\\"); print tolower(a[1])}' | sort | uniq -c | sort -rn | head -30
+          echo "---- patch.lst first 40 and last 40"
+          awk '/^===== patch.lst/{p=1;next} /^=====/{p=0} p' lists.txt | head -40
+          awk '/^===== patch.lst/{p=1;next} /^=====/{p=0} p' lists.txt | tail -40
