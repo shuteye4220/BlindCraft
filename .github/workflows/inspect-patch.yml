@@ -30,4 +30,4 @@ jobs:
           ./mpqinspect BW-1161.exe -x x || true
           mkdir -p x && ./mpqinspect BW-1161.exe -x x
           echo "---- bnupdate strings"
-          strings -n 5 x/File00000220.exe | grep -i -E '%s|%d|%u|%x|archive|checksum|crc|version|patch|file' | sort -u | head -150
+          strings -n 8 x/File00000220.exe | grep -E '^[ -~]+$' | grep -E 'unable|Unable|ERROR|WARNING|archive|Archive|CRC|checksum|registry|Registry|InstallPath|SOFTWARE|Software|version|Version|\.mpq|\.MPQ|%s' | grep -v -E 'jour|aggiorn|versione|Versi|wird|archivio|fichier|Datei|Archiv |pliku' | head -250
