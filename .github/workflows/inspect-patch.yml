@@ -38,17 +38,19 @@ jobs:
           for p in progs/*; do
             echo "$p $(stat -c %s "$p") $(strings -n 6 "$p" | grep -i -c 'font\\font') $(strings -el "$p" | grep -m1 -A1 -i 'ProductVersion' | tail -1)"
           done
-          sc=progs/File00000345.xxx.bin
-          echo "---- strings"
-          strings -n 3 -t x "$sc" | grep -i -E 'gid|clu|fnt|font' | head -40
-          for pat in 'gid' 'font%'; do
-            a=$(r2 -q -c "izz~$pat" "$sc" 2>/dev/null | head -3 | awk '{print $3}')
-            for addr in $a; do
-              echo "==== xrefs to $pat at $addr"
-              r2 -q -c "aaa; axt @ $addr" "$sc" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | head -5
-              for x in $(r2 -q -c "aaa; axt @ $addr" "$sc" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -o '0x4[0-9a-f]\{5\}' | sort -u | head -2); do
-                echo "== code around $x"
-                r2 -q -c "aaa; pd -45 @ $x; pd 25 @ $x" "$sc" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150
-              done
-            done
+          echo "---- embedded archives"
+          mkdir -p mpqs
+          for f in x/*; do
+            if [ "$(dd if="$f" bs=1 skip=24 count=3 2>/dev/null)" = "MPQ" ]; then
+              tail -c +25 "$f" > "mpqs/$(basename "$f").mpq"
+            fi
           done
+          ls mpqs | wc -l
+          for m in mpqs/*; do
+            r=$(./mpqinspect "$m" -h 'font\font.gid' 'font\font8.fnt' 'rez\gluCmpgn.bin' 'staredit\scenario.chk' 2>/dev/null | grep -v 'not found' | grep 'bytes' | tr '\n' ' ')
+            [ -n "$r" ] && echo "$m $(stat -c %s "$m"): $r"
+          done | grep -v 'scenario.chk: [0-9]* bytes $' | head -20
+          echo "---- patch.lst lines about patch_rt or fonts"
+          ./mpqinspect BW-1161.exe -t patch.lst hdfiles.lst revert.lst | tr -d '\r' | grep -i -n -E 'patch_rt|font\\|\.mpq' | head
+          echo "---- prepatch.lst"
+          ./mpqinspect BW-1161.exe -t prepatch.lst | tr -d '\r' | head -60
