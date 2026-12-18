@@ -643,6 +643,61 @@ bool Installer::downloadPatch(const std::string& dir, std::string& path) {
   return false;
 }
 
+namespace {
+// Every file Blizzard's BW-1161 patch updates in the game folder (from its
+// own file list). It updates each from the version on the CDs, so each has
+// to be there first, the Brood War CD's copy where both CDs have one.
+// Files on neither CD are ones the patch adds itself.
+const char* const kPatchTargets[] = {
+    "StarCraft.exe", "storm.dll",    "local.dll",    "smackw32.dll", "vct32150.dll", "battle.snp",
+    "standard.snp",  "StarEdit.exe", "staredit.cnt", "staredit.hlp", "editlocal.dll", "SEditDEU.loc",
+    "SEditENU.loc",  "SEditESP.loc", "SEditFRA.loc", "SEditITA.loc", "SEditPTB.loc", "SCUpdate.cnt",
+    "SCUpdate.hlp",  "msv2all.vxp",  "mvoice.vxp",   "vadagc.vxp",   "vfonts.vxp",   "readme.txt",
+    "License.txt",   "License.html",
+};
+}  // namespace
+
+void Installer::preparePatchTargets(const std::string& dir) {
+  ctx_.say("INSTALL_PREPARING_PATCH");
+  std::set<std::string> placed;
+  // Brood War first, so its copies win; StarCraft fills in the rest.
+  for (const char* archiveName : {"BroodWar.mpq", "StarCraft.mpq"}) {
+    const std::string archive = joinPath(dir, archiveName);
+    if (!fileExists(archive)) {
+      log("Patch prep: " + archive + " not found");
+      continue;
+    }
+    MpqArchive mpq;
+    if (!mpq.open(archive)) {
+      log("Patch prep: can't open " + archive);
+      continue;
+    }
+    const auto names = archiveNames(mpq);
+    for (const char* target : kPatchTargets) {
+      const std::string want = toLower(target);
+      if (placed.count(want)) continue;
+      std::string match;
+      for (const auto& n : names)
+        if (toLower(baseName(n)) == want && (match.empty() || n.size() < match.size())) match = n;
+      if (match.empty()) continue;
+      const std::string dest = joinPath(dir, target);
+      // Through a temporary name, so a failed copy can't leave half a file.
+      const std::string tmp = dest + ".bctmp";
+      if (mpq.extract(match, tmp, nullptr) &&
+          MoveFileExW(widen(tmp).c_str(), widen(dest).c_str(), MOVEFILE_REPLACE_EXISTING)) {
+        placed.insert(want);
+        log("Patch prep: " + std::string(target) + " from " + archiveName + " (" + match + ")");
+      } else {
+        DeleteFileW(widen(tmp).c_str());
+        log("Patch prep: FAILED " + std::string(target) + " from " + archiveName);
+      }
+    }
+  }
+  for (const char* target : kPatchTargets)
+    if (!placed.count(toLower(target)))
+      log(std::string("Patch prep: ") + target + (fileExists(joinPath(dir, target)) ? " kept as it was" : " is on neither CD"));
+}
+
 bool Installer::patch(const std::string& dir) {
   std::string patchPath;
   for (;;) {
@@ -680,6 +735,7 @@ bool Installer::patch(const std::string& dir) {
     const int c = ask(ctx_.t("INSTALL_SIG_ASK", {why}), {ctx_.t("INSTALL_SIG_STOP"), ctx_.t("INSTALL_SIG_RUN")});
     if (c != 1) return false;
   }
+  preparePatchTargets(dir);
   if (!runPatcher(patchPath, dir)) return false;
   const ExeVersion v = starCraftVersions(dir);
   const std::string version = v.product;

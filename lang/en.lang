@@ -155,6 +155,7 @@ INSTALL_SIG_REFUSED=Not running the patch: {0}. Delete it and download it again.
 INSTALL_SIG_ASK=The patch could not be confirmed as Blizzard's: {0}. Under Wine this check often can't be done.
 INSTALL_SIG_STOP=Don't run it
 INSTALL_SIG_RUN=Run it anyway
+INSTALL_PREPARING_PATCH=Putting the CD versions of the files the patch updates in place.
 INSTALL_PATCHING=Running Blizzard's patch. It works in two steps and can take a few minutes. If Windows asks for permission, choose Yes. BlindCraft reads its windows out; press Enter in them if they ask.
 INSTALL_PATCHER_SAYS=Patch window: {0}
 INSTALL_PATCH_TIMEOUT=The patch is taking very long; stopping the wait.

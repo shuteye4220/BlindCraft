@@ -67,6 +67,7 @@ class Installer {
   std::string findPatch(const std::string& dir) const;
   bool downloadPatch(const std::string& dir, std::string& path);
   bool runPatcher(const std::string& patchPath, const std::string& dir);
+  void preparePatchTargets(const std::string& dir);
   void speakDialogs(const std::vector<DWORD>& pids);
   bool installBwapi(const std::string& dir);
   bool installVcRuntime();

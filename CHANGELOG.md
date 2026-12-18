@@ -2,6 +2,17 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.9
+
+- **The patch finds its files.** Blizzard's patch updates each file from the
+  version on the CDs, including the map editor's files, which BlindCraft
+  didn't install. It also expects the Brood War CD's copies of files both
+  CDs have, and BlindCraft had taken some (`battle.snp`, `standard.snp`)
+  from the StarCraft CD. Before patching, BlindCraft now takes every file on
+  the patch's list from `BroodWar.mpq`, or else `StarCraft.mpq` (the CDs'
+  `INSTALL.EXE` files, already in the game folder, so no discs are needed).
+  Each file is noted in `BlindCraft-install.log`.
+
 ## v0.1.0-alpha.8
 
 - **The 1.16.1 patch can finish now.** Blizzard's patch applies the update in
