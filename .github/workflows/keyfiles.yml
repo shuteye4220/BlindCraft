@@ -24,7 +24,12 @@ jobs:
           echo "96890f59b664eb54dbb3be634f2045e70a4a757e87b405ec4aeeb69d50fb7bb1  BW-1161.exe" | sha256sum -c
           mkdir -p x && ./mpqinspect BW-1161.exe -x x
           tail -c +25 x/File00000345.xxx > sc.exe
-      - name: Compare
+      - name: Compare the Python reference
         run: |
           cd tools/keyfiles
           python3 emu_test.py "$GITHUB_WORKSPACE/sc.exe"
+      - name: Check BlindCraft's C++ key files with StarCraft's own checks
+        run: |
+          g++ -O2 -std=c++17 -Isrc src/core/StarKey.cpp tools/keyfiles/mkkeys.cpp -o mkkeys
+          cd tools/keyfiles
+          python3 cpp_test.py "$GITHUB_WORKSPACE/sc.exe" "$GITHUB_WORKSPACE/mkkeys"

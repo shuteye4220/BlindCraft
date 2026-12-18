@@ -120,3 +120,8 @@ class Emu:
         self.write(HEAP + 0x3000, bytes(32))
         self.call(0x480A40, (20,), ebx=HEAP + 0x3000)
         return self.read(HEAP + 0x3000, 20).split(b'\0')[0]
+
+    def gid_check(self, blob):  # fcn.004d9ba0: the startup check on font.gid/font.clh
+        self.write(HEAP + 0x5000, blob + bytes(64))
+        ok = self.call(0x4D9BA0, esi=HEAP + 0x5000, edi=len(blob))
+        return ok, self.read(HEAP + 0x5000, len(blob)).split(b'\0')[0]
