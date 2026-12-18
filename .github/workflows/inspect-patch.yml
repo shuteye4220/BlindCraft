@@ -29,14 +29,14 @@ jobs:
           for f in SC-1161.exe BW-1161.exe; do
             [ -f "$f" ] || continue
             echo "################ $f"
-            file "$f"
             ./mpqinspect "$f" || true
+            mkdir -p "x-$f" && ./mpqinspect "$f" -x "x-$f" || true
+            echo "---- text-looking files"
+            for t in x-$f/*; do
+              if [ $(stat -c %s "$t") -lt 40000 ] && file "$t" | grep -q -i text; then echo "== $t"; head -c 3000 "$t"; echo; fi
+            done
+            echo "---- file types"
+            file x-$f/* | sed 's/^[^:]*: //' | sort | uniq -c | sort -rn
+            echo "---- strings in the stub and programs"
+            for e in "$f" x-$f/*.exe; do echo "== $e"; strings -n 6 "$e" | grep -i -E 'patch|\.lst|\.mpq|starcraft|install|registry|bnupdate|\.rtp|delete|rename|copy' | sort -u | head -80; done
           done
-      - name: Keep the patch files for one day (for local analysis)
-        uses: actions/upload-artifact@v4
-        with:
-          name: patches-1161
-          path: |
-            SC-1161.exe
-            BW-1161.exe
-          retention-days: 1
