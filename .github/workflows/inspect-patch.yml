@@ -26,18 +26,16 @@ jobs:
           sha256sum *.exe || true
       - name: Inspect
         run: |
-          F='font\font.gid font\font.clu font\font8.fnt font\font10.fnt font\font16.fnt patch_rt.mpq Patch_rt.mpq files\patch_rt.mpq'
-          echo "---- outer patch"
-          ./mpqinspect BW-1161.exe -L $F | sort -u
+          sudo apt-get install -y -qq radare2 >/dev/null 2>&1 || true
           mkdir -p x && ./mpqinspect BW-1161.exe -x x
-          mkdir -p mpqs
-          for f in x/*; do
-            if [ "$(dd if="$f" bs=1 skip=24 count=3 2>/dev/null | tr -d '\0')" = "MPQ" ]; then tail -c +25 "$f" > "mpqs/$(basename "$f").mpq"; fi
+          tail -c +25 x/File00000345.xxx > sc.exe
+          echo "---- strings about the key"
+          strings -n 4 -t x sc.exe | grep -i -E 'clh|cdkey|cd key|owner|font\.|\.gid' | head -20
+          echo "---- users of the font.gid buffer 0x51ce5c"
+          r2 -q -c "aaa; axt @ 0x51ce5c" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g'
+          for f in $(r2 -q -c "aaa; axt @ 0x51ce5c" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | awk '{print $1}' | grep '^fcn' | sort -u | head -6); do
+            echo "==== $f"
+            r2 -q -c "aaa; pdf @ $f" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150 | head -90
+            echo "---- callers of $f"
+            r2 -q -c "aaa; axt @ $f" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | head -6
           done
-          echo "---- embedded archives with fonts or rez"
-          for m in mpqs/*; do
-            r=$(./mpqinspect "$m" -L 'font\font.gid' 'font\font8.fnt' 'rez\gluCmpgn.bin' 'arr\units.dat' | sort -u | tr '\n' ' ')
-            [ -n "$r" ] && echo "$m $(stat -c %s "$m"): $r"
-          done
-          echo "---- the biggest entries"
-          ls -S -l x | head -12
