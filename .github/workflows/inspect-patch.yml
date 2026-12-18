@@ -34,12 +34,9 @@ jobs:
           addr=$(r2 -q -c 'izz~unable to load file' x/File00000220.exe 2>/dev/null | grep -i "from %s" | head -1 | awk '{print $3}')
           echo "string at $addr"
           r2 -q -c "aaa; axt @ $addr" x/File00000220.exe 2>/dev/null | head
-          echo "==== lists by name"
-          ./mpqinspect BW-1161.exe -h patch.lst hdfiles.lst revert.lst delete.lst optional.lst rename.lst | head -60
-          for n in patch.lst hdfiles.lst revert.lst; do
-            echo "== $n"; ./mpqinspect BW-1161.exe -x xn >/dev/null 2>&1; true
-          done
-          echo "==== string compare used by the table lookup"
-          r2 -q -c "aaa; pdf @ fcn.0040fec0" x/File00000220.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150 | head -70
-          echo "==== hash"
-          r2 -q -c "aaa; pdf @ fcn.00410610" x/File00000220.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150 | head -50
+          echo "==== loader c600"
+          r2 -q -c "aaa; pdf @ fcn.0040c600" x/File00000220.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150 | head -90
+          echo "==== loader c740 (disk)"
+          r2 -q -c "aaa; pdf @ fcn.0040c740" x/File00000220.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150 | head -60
+          echo "==== archive list builder c690"
+          r2 -q -c "aaa; pdf @ fcn.0040c690" x/File00000220.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150 | head -40
