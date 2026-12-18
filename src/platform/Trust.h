@@ -17,4 +17,7 @@ struct SignatureInfo {
 // answer is often Unknown, which callers must treat as "not verified".
 SignatureInfo checkSignature(const std::string& path);
 
+// SHA-256 of a file as 64 lowercase hex digits, or "" if it can't be read.
+std::string sha256File(const std::string& path);
+
 } // namespace bc

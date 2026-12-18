@@ -34,14 +34,18 @@ struct PatchSource {
   const wchar_t* url;
   const char* file;
 };
+// Blizzard's Brood War 1.04 -> 1.16.1 patch. BlindCraft always installs
+// Brood War, so the StarCraft-only SC-1161.exe is not the right one.
 const PatchSource kPatchSources[] = {
-    {L"https://web.archive.org/web/20140908015808id_/http://ftp.blizzard.com/pub/starcraft/patches/PC/SC-1161.exe",
-     "SC-1161.exe"},
-    {L"https://web.archive.org/web/2014id_/http://ftp.blizzard.com/pub/starcraft/patches/PC/SC-1161.exe", "SC-1161.exe"},
     {L"https://web.archive.org/web/2014id_/http://ftp.blizzard.com/pub/broodwar/patches/PC/BW-1161.exe", "BW-1161.exe"},
+    {L"https://web.archive.org/web/2012id_/http://ftp.blizzard.com/pub/broodwar/patches/PC/BW-1161.exe", "BW-1161.exe"},
 };
 constexpr int64_t kMaxPatchBytes = 64LL * 1024 * 1024;
-const char* kPatchNames[] = {"SC-1161.exe", "BW-1161.exe"};
+// SHA-256 of Blizzard's BW-1161.exe (26,497,843 bytes), as served by the
+// Internet Archive. A file with this hash is Blizzard's patch, whatever
+// Windows (or Wine) can tell about its signature.
+const char kBw1161Sha256[] = "96890f59b664eb54dbb3be634f2045e70a4a757e87b405ec4aeeb69d50fb7bb1";
+const char* kPatchNames[] = {"BW-1161.exe"};
 
 // Files StarCraft needs next to StarCraft.exe. Matched by file name
 // anywhere in the archive, because the folder layout inside INSTALL.EXE
@@ -655,12 +659,15 @@ bool Installer::patch(const std::string& dir) {
     ctx_.say("INSTALL_PATCH_SKIPPED");
     return false;
   }
-  // Only run a patcher that Blizzard signed, unless the player insists.
+  // Only run a patcher that is known to be Blizzard's, or that Blizzard
+  // signed, unless the player insists.
+  const std::string hash = sha256File(patchPath);
+  const bool knownFile = hash == kBw1161Sha256;
   const SignatureInfo sig = checkSignature(patchPath);
-  log("Patch " + patchPath + " signature status " + std::to_string(static_cast<int>(sig.status)) +
-      " signer '" + sig.signer + "'");
-  const bool blizzard = sig.status == SignatureInfo::Status::Valid &&
-                        toLower(sig.signer).find("blizzard") != std::string::npos;
+  log("Patch " + patchPath + " sha256 " + (hash.empty() ? "unreadable" : hash) + (knownFile ? " (known BW-1161)" : "") +
+      ", signature status " + std::to_string(static_cast<int>(sig.status)) + " signer '" + sig.signer + "'");
+  const bool blizzard = knownFile || (sig.status == SignatureInfo::Status::Valid &&
+                                      toLower(sig.signer).find("blizzard") != std::string::npos);
   if (!blizzard) {
     const std::string why = sig.status == SignatureInfo::Status::Invalid ? ctx_.t("INSTALL_SIG_BROKEN")
                             : sig.signer.empty()                          ? ctx_.t("INSTALL_SIG_NONE")
@@ -700,28 +707,54 @@ bool Installer::runPatcher(const std::string& patchPath, const std::string& dir)
     return false;
   }
   CloseHandle(pi.hThread);
-  // The patcher starts StarCraft (and sometimes BNUpdate.exe, which would
-  // update past 1.16.1) when it finishes. End those as soon as they show
-  // up, and read any of the patcher's own windows aloud.
+  // Blizzard's patch runs in two steps: the downloaded program checks the
+  // game ("prepatch") and then starts BNUpdate.exe, which applies the
+  // update to the files. Both must be left to finish. Afterwards BNUpdate
+  // starts StarCraft, which BlindCraft closes again: it will start it
+  // itself, with BWAPI. Their windows are read aloud as they appear.
   const uint64_t start = GetTickCount64();
-  uint64_t exitedAt = 0;
+  uint64_t quietSince = 0;
+  bool sawUpdater = false;
   for (;;) {
+    const std::vector<DWORD> updaters = programsNamed(L"BNUpdate.exe");  // may run from a temporary folder
     std::vector<DWORD> pids = programsInFolder(dir);
     pids.push_back(pi.dwProcessId);
+    pids.insert(pids.end(), updaters.begin(), updaters.end());
     speakDialogs(pids);
-    const int ended = endProgramsInFolder(dir, L"BNUpdate.exe") + endProgramsInFolder(dir, L"StarCraft.exe");
-    if (ended) log("Stopped " + std::to_string(ended) + " program(s) the patcher started");
-    const bool patcherDone = WaitForSingleObject(pi.hProcess, 0) == WAIT_OBJECT_0;
-    if (patcherDone && !exitedAt) exitedAt = GetTickCount64();
-    // Give a just-finished patcher a few seconds to start its follow-ups.
-    if (exitedAt && GetTickCount64() - exitedAt > 4000) break;
-    if (GetTickCount64() - start > 15 * 60 * 1000) {
+    const int ended = endProgramsInFolder(dir, L"StarCraft.exe");
+    if (ended) log("Closed StarCraft, which the patch started when it finished");
+    const bool prepatchRunning = WaitForSingleObject(pi.hProcess, 0) == WAIT_TIMEOUT;
+    const bool updaterRunning = !updaters.empty();
+    if (updaterRunning && !sawUpdater) {
+      sawUpdater = true;
+      log("BNUpdate.exe is applying the patch");
+    }
+    if (prepatchRunning || updaterRunning) {
+      quietSince = 0;
+    } else if (!quietSince) {
+      quietSince = GetTickCount64();
+    } else if (GetTickCount64() - quietSince > 5000) {
+      break;  // both done, and nothing new started for 5 seconds
+    }
+    if (GetTickCount64() - start > 20 * 60 * 1000) {
       ctx_.say("INSTALL_PATCH_TIMEOUT");
       break;
     }
     KeyEvent k;
     in_.poll(k, 500);  // keeps the console responsive; keys go to the patcher window anyway
   }
+  endProgramsInFolder(dir, L"StarCraft.exe");
+  // Blizzard's own logs say exactly what happened; keep them with ours.
+  for (const char* name : {"prepatch.log", "BNUpdate.log", "bnupdate.log", "Patch.log"}) {
+    const std::string path = joinPath(dir, name);
+    std::ifstream in(pathFromUtf8(path), std::ios::binary);
+    if (!in) continue;
+    std::string text(16 * 1024, '\0');
+    in.read(&text[0], static_cast<std::streamsize>(text.size()));
+    text.resize(static_cast<size_t>(in.gcount()));
+    log(std::string("----- ") + name + " -----\n" + text + "\n----- end of " + name + " -----");
+  }
+  if (!sawUpdater) log("BNUpdate.exe was not seen running; the prepatch step may have stopped early");
   DWORD code = 0;
   GetExitCodeProcess(pi.hProcess, &code);
   CloseHandle(pi.hProcess);

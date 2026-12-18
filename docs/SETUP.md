@@ -23,12 +23,17 @@ It walks you through these steps:
    it really is the StarCraft archive, then takes the game files out of it.
    It also copies the maps from the disc.
 3. **Brood War disc.** The same, ending with `BroodWar.mpq`.
-4. **Patch to 1.16.1.** It looks for `SC-1161.exe` or `BW-1161.exe` in your
-   Downloads folder. If neither is there, it offers to download Blizzard's
-   original patch from the Internet Archive. It checks that the patch is
-   signed by Blizzard before running it, and reads the patch's windows aloud.
-   Anything the patch starts afterwards (StarCraft, BNUpdate) is closed at
-   once, so the game can't update past 1.16.1. The version is then checked.
+4. **Patch to 1.16.1.** It looks for Blizzard's Brood War patch,
+   `BW-1161.exe`, in your Downloads folder, BlindCraft's folder and the
+   StarCraft folder. If it isn't there, it offers to download it from the
+   Internet Archive. It only runs the file if it matches the known
+   `BW-1161.exe` exactly (or carries Blizzard's signature), and reads the
+   patch's windows aloud. The patch works in two steps: `BW-1161.exe` checks
+   the game, then Blizzard's `BNUpdate.exe` applies the update. Both work
+   offline from the downloaded file. When the patch finishes it starts
+   StarCraft; BlindCraft closes that again. Blizzard's own logs
+   (`prepatch.log` and others) are copied into `BlindCraft-install.log`, and
+   the version is then checked.
 5. **BWAPI.** It copies `BWAPI.dll` and `bwapi.ini` from BlindCraft's
    `bwapi-data` folder into the game, and remembers the game folder.
 
@@ -66,8 +71,9 @@ LAN play), please report it so the assistant can handle that step too.
 2. Copy `INSTALL.EXE` from the Brood War CD into the StarCraft folder and
    rename it `BroodWar.mpq`. Do the same with the StarCraft CD's
    `INSTALL.EXE`, renamed `StarCraft.mpq`.
-3. Install the 1.16.1 patch (`SC-1161.exe` or `BW-1161.exe`). **Disconnect
-   from the internet first**, so it can't update you past 1.16.1.
+3. Install the 1.16.1 patch, `BW-1161.exe`. The patch itself works offline.
+   Don't choose Battle.net in StarCraft afterwards: that offers updates past
+   1.16.1, which BWAPI can't use.
 
 Under Wine on Linux, the Lutris script "StarCraft: Brood War Classic" does
 the same.

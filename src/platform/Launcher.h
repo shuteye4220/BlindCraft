@@ -60,6 +60,8 @@ void closeOwnStarCraft(HANDLE process, DWORD waitMs = 5000);
 // lives inside `dir`. Used by the install assistant to stop what Blizzard's
 // patcher starts afterwards. Returns how many were ended.
 int endProgramsInFolder(const std::string& dir, const wchar_t* exeName);
+// Process ids of running programs named `exeName`, wherever they live.
+std::vector<DWORD> programsNamed(const wchar_t* exeName);
 // Process ids of running programs whose file lives inside `dir`.
 std::vector<DWORD> programsInFolder(const std::string& dir);
 

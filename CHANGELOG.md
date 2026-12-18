@@ -2,6 +2,22 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.8
+
+- **The 1.16.1 patch can finish now.** Blizzard's patch applies the update in
+  a second program, `BNUpdate.exe`. BlindCraft mistook it for Blizzard's
+  online updater and stopped it the moment it started, so the patch never
+  changed anything. It now waits for both steps to finish, and only closes the
+  StarCraft window the patch opens at the end.
+- **The Brood War patch is used.** BlindCraft installs Brood War, so it now uses
+  `BW-1161.exe` (Brood War 1.04 to 1.16.1) instead of the StarCraft-only
+  `SC-1161.exe`.
+- **Exact file check.** A downloaded `BW-1161.exe` is checked against the
+  SHA-256 of Blizzard's file, so it runs only if it is byte for byte the
+  original. That also works where Windows can't check the signature.
+- **Blizzard's patch logs** (`prepatch.log` and others) are copied into
+  `BlindCraft-install.log`.
+
 ## v0.1.0-alpha.7
 
 - **Your game settings survive the BWAPI.dll copy.** Alpha.6 copied BWAPI's

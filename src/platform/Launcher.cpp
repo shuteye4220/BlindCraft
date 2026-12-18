@@ -300,6 +300,18 @@ int endProgramsInFolder(const std::string& dir, const wchar_t* exeName) {
   return n;
 }
 
+std::vector<DWORD> programsNamed(const wchar_t* exeName) {
+  std::vector<DWORD> out;
+  HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (snap == INVALID_HANDLE_VALUE) return out;
+  PROCESSENTRY32W pe{};
+  pe.dwSize = sizeof(pe);
+  for (BOOL ok = Process32FirstW(snap, &pe); ok; ok = Process32NextW(snap, &pe))
+    if (lstrcmpiW(pe.szExeFile, exeName) == 0) out.push_back(pe.th32ProcessID);
+  CloseHandle(snap);
+  return out;
+}
+
 std::vector<DWORD> programsInFolder(const std::string& dir) {
   std::vector<DWORD> out;
   forEachProcessIn(dir, [&](DWORD pid, const wchar_t*) { out.push_back(pid); });

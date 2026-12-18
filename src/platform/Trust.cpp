@@ -3,9 +3,13 @@
 
 #include "Win.h"
 
+#include <bcrypt.h>
 #include <softpub.h>
 #include <wincrypt.h>
 #include <wintrust.h>
+
+#include <cstdio>
+#include <vector>
 
 namespace bc {
 
@@ -74,6 +78,37 @@ SignatureInfo checkSignature(const std::string& path) {
     info.status = SignatureInfo::Status::Unknown;
   }
   return info;
+}
+
+std::string sha256File(const std::string& path) {
+  FILE* f = nullptr;
+  if (_wfopen_s(&f, widen(path).c_str(), L"rb") != 0 || !f) return {};
+  BCRYPT_ALG_HANDLE alg = nullptr;
+  BCRYPT_HASH_HANDLE hash = nullptr;
+  std::string hex;
+  if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0) >= 0 &&
+      BCryptCreateHash(alg, &hash, nullptr, 0, nullptr, 0, 0) >= 0) {
+    std::vector<unsigned char> buf(1 << 16);
+    bool ok = true;
+    size_t n = 0;
+    while ((n = std::fread(buf.data(), 1, buf.size(), f)) > 0)
+      if (BCryptHashData(hash, buf.data(), static_cast<ULONG>(n), 0) < 0) {
+        ok = false;
+        break;
+      }
+    unsigned char digest[32];
+    if (ok && !std::ferror(f) && BCryptFinishHash(hash, digest, sizeof digest, 0) >= 0) {
+      static const char* digits = "0123456789abcdef";
+      for (unsigned char b : digest) {
+        hex += digits[b >> 4];
+        hex += digits[b & 15];
+      }
+    }
+  }
+  if (hash) BCryptDestroyHash(hash);
+  if (alg) BCryptCloseAlgorithmProvider(alg, 0);
+  std::fclose(f);
+  return hex;
 }
 
 } // namespace bc
