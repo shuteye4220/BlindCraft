@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <map>
+#include <set>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -51,6 +52,49 @@ int main(int argc, char** argv) {
         for (DWORD j = o; j < o + 16 && j < got; ++j) std::printf("%02x ", buf[j]);
         std::printf(" ");
         for (DWORD j = o; j < o + 16 && j < got; ++j) std::printf("%c", buf[j] >= 32 && buf[j] < 127 ? buf[j] : '.');
+        std::printf("\n");
+      }
+    }
+    SFileCloseArchive(mpq);
+    return 0;
+  }
+  if (argc >= 4 && std::string(argv[2]) == "-n") {
+    // Try every name in a text file (one per line) and report which exist,
+    // with the start of their data: mpqinspect archive -n names.txt
+    FILE* nf = std::fopen(argv[3], "rb");
+    char line[1024];
+    std::set<std::string> seen;
+    while (nf && std::fgets(line, sizeof line, nf)) {
+      std::string n = line;
+      while (!n.empty() && (n.back() == '\n' || n.back() == '\r' || n.back() == ' ')) n.pop_back();
+      if (n.empty() || !seen.insert(n).second) continue;
+      HANDLE f = nullptr;
+      if (!SFileOpenFileEx(mpq, n.c_str(), 0, &f)) continue;
+      const DWORD size = SFileGetFileSize(f, nullptr);
+      std::vector<unsigned char> buf(64);
+      DWORD got = 0;
+      SFileReadFile(f, buf.data(), 64, &got, nullptr);
+      SFileCloseFile(f);
+      std::string hex;
+      for (DWORD i = 0; i < got; ++i) {
+        char b[4];
+        std::snprintf(b, sizeof b, "%02x", buf[i]);
+        hex += b;
+      }
+      std::printf("HIT %-40s %9u %s\n", n.c_str(), size, hex.c_str());
+    }
+    if (nf) std::fclose(nf);
+    SFileCloseArchive(mpq);
+    return 0;
+  }
+  if (argc >= 4 && std::string(argv[2]) == "-p") {
+    // Full hex of some entries (first 512 bytes): mpqinspect archive -p name...
+    for (int i = 3; i < argc; ++i) {
+      const auto b = readAll(mpq, argv[i], 512);
+      std::printf("== %s (%zu bytes shown)\n", argv[i], b.size());
+      for (size_t o = 0; o < b.size(); o += 16) {
+        std::printf("  %04zx ", o);
+        for (size_t j = o; j < o + 16 && j < b.size(); ++j) std::printf("%02x ", b[j]);
         std::printf("\n");
       }
     }

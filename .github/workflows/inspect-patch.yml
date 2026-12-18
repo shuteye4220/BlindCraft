@@ -26,8 +26,13 @@ jobs:
           sha256sum *.exe || true
       - name: Inspect
         run: |
-          ./mpqinspect BW-1161.exe -d
-          ./mpqinspect BW-1161.exe -x x || true
           mkdir -p x && ./mpqinspect BW-1161.exe -x x
-          echo "---- bnupdate strings"
-          strings -n 8 x/File00000220.exe | grep -E '^[ -~]+$' | grep -E 'unable|Unable|ERROR|WARNING|archive|Archive|CRC|checksum|registry|Registry|InstallPath|SOFTWARE|Software|version|Version|\.mpq|\.MPQ|%s' | grep -v -E 'jour|aggiorn|versione|Versi|wird|archivio|fichier|Datei|Archiv |pliku' | head -250
+          # Candidate names from every text list inside the patch.
+          for t in x/*; do
+            if [ $(stat -c %s "$t") -lt 200000 ] && file "$t" | grep -q -i text; then cat "$t"; echo; fi
+          done | tr -d '\r' | tr ';' '\n' | sed 's/^\$(InstallPath)\\//' > raw.txt
+          { cat raw.txt; sed 's/^files\\//' raw.txt; sed 's/^/files\\/' raw.txt; sed 's/^/patch\\/' raw.txt; } | grep -v '^0x' | sort -u > names.txt
+          wc -l names.txt
+          ./mpqinspect BW-1161.exe -n names.txt | sort -k3 -n | head -120
+          echo "---- small deltas in full"
+          ./mpqinspect BW-1161.exe -p File00000405.xxx File00000406.xxx File00000407.xxx File00000355.xxx File00000219.xxx
