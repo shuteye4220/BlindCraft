@@ -26,12 +26,25 @@ jobs:
           sha256sum *.exe || true
       - name: Inspect
         run: |
-          ./mpqinspect BW-1161.exe -t patch.lst revert.lst hdfiles.lst optional.lst rename.lst | tr -d '\r' > lists.txt
-          wc -l lists.txt
-          echo "---- lines mentioning archives or fonts"
-          grep -n -i -E '\.mpq|font|^=====' lists.txt | head -120
-          echo "---- patch.lst targets by kind"
-          awk '/^===== patch.lst/{p=1;next} /^=====/{p=0} p' lists.txt | awk -F';' '{split($2,a,"\\"); print tolower(a[1])}' | sort | uniq -c | sort -rn | head -30
-          echo "---- patch.lst first 40 and last 40"
-          awk '/^===== patch.lst/{p=1;next} /^=====/{p=0} p' lists.txt | head -40
-          awk '/^===== patch.lst/{p=1;next} /^=====/{p=0} p' lists.txt | tail -40
+          sudo apt-get install -y -qq radare2 >/dev/null 2>&1 || true
+          mkdir -p x && ./mpqinspect BW-1161.exe -x x
+          # Full files carry a 24-byte header; find the programs among them.
+          mkdir -p progs
+          for f in x/*; do
+            if [ "$(dd if="$f" bs=1 skip=24 count=2 2>/dev/null)" = "MZ" ]; then
+              tail -c +25 "$f" > "progs/$(basename "$f").bin"
+            fi
+          done
+          for p in progs/*; do
+            echo "$p $(stat -c %s "$p") $(strings -n 6 "$p" | grep -i -c 'font\\font') $(strings -el "$p" | grep -m1 -A1 -i 'ProductVersion' | tail -1)"
+          done
+          sc=$(for p in progs/*; do if strings -n 6 "$p" | grep -q -i 'font\\font.gid'; then echo "$p"; fi; done | head -1)
+          echo "StarCraft.exe candidate: $sc"
+          strings -n 5 "$sc" | grep -i -E 'font|\.gid|\.clu' | head -30
+          addr=$(r2 -q -c 'izz~font.gid' "$sc" 2>/dev/null | head -1 | awk '{print $3}')
+          echo "font.gid string at $addr"
+          r2 -q -c "aaa; axt @ $addr" "$sc" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g'
+          for a in $(r2 -q -c "aaa; axt @ $addr" "$sc" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -o '0x4[0-9a-f]\{5\}' | sort -u | head -3); do
+            echo "==== around $a"
+            r2 -q -c "aaa; pd -60 @ $a; pd 30 @ $a" "$sc" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150
+          done
