@@ -29,14 +29,13 @@ jobs:
           sudo apt-get install -y -qq radare2 >/dev/null 2>&1 || true
           mkdir -p x && ./mpqinspect BW-1161.exe -x x
           tail -c +25 x/File00000345.xxx > sc.exe
-          echo "==== settings table"
-          r2 -q -c "pxw 0x1a0 @ 0x519f60" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g'
-          echo "==== code using the table"
-          r2 -q -c "/x 609f5100" sc.exe 2>/dev/null | head; r2 -q -c "/x 649f5100" sc.exe 2>/dev/null | head
-          r2 -q -c "/x 689f5100" sc.exe 2>/dev/null | head; r2 -q -c "/x 6c9f5100" sc.exe 2>/dev/null | head
-          for f in $(r2 -q -c "aaa; axt @ 0x519f60; axt @ 0x519f64; axt @ 0x519f68; axt @ 0x519f6c; axt @ 0x519f70; axt @ 0x519f74; axt @ 0x519f78; axt @ 0x519f7c" sc.exe 2>/dev/null | grep -o 'fcn\.[0-9a-f]*' | sort -u | head -4); do
-            echo "---- $f"
-            r2 -q -e asm.bytes=false -e asm.comments=false -e asm.lines=false -e asm.flags=false -c "aaa; pdf @ $f" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -v '^;\|int3' | cut -c1-110 | head -120
+          for v in 0x6cdfe0 0x6cdfe4; do
+            echo "==== uses of $v"
+            r2 -q -e asm.bytes=false -c "aaa; axt @ $v" sc.exe 2>/dev/null | head -20
+            for f in $(r2 -q -c "aaa; axt @ $v" sc.exe 2>/dev/null | grep -o 'fcn\.[0-9a-f]*' | sort -u | head -6); do
+              echo "---- $f"
+              r2 -q -e asm.bytes=false -e asm.comments=false -e asm.lines=false -e asm.flags=false -c "aaa; pdf @ $f" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -v '^;\|int3' | cut -c1-110 | head -70
+            done
           done
           exit 0
           for f in fcn.004818c0 fcn.004816b0 fcn.0042ae90 fcn.0044e550 fcn.0040c7b0 fcn.0040c7bd fcn.0040c7df fcn.00485980; do
