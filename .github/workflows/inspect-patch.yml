@@ -29,16 +29,8 @@ jobs:
           sudo apt-get install -y -qq radare2 >/dev/null 2>&1 || true
           mkdir -p x && ./mpqinspect BW-1161.exe -x x
           tail -c +25 x/File00000345.xxx > sc.exe
-          echo "==== fcn.004da440 (called first when opening archives)"
-          r2 -q -c "aaa; pdf @ fcn.004da440" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150 | head -120
-          echo "==== who opens Broodat.mpq"
-          a=$(r2 -q -c 'izz~Broodat.mpq' sc.exe 2>/dev/null | head -1 | awk '{print $3}')
-          r2 -q -c "aaa; axt @ $a" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g'
-          for x in $(r2 -q -c "aaa; axt @ $a" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -o '0x4[0-9a-f]\{5\}' | sort -u | head -2); do
-            echo "== around $x"; r2 -q -c "aaa; pd -40 @ $x; pd 20 @ $x" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150
-          done
-          echo "==== uses of BroodWar.mpq and \\BroodWar"
-          for s2 in 'BroodWar.mpq' 'BroodWar$'; do
-            a=$(r2 -q -c "izz~$s2" sc.exe 2>/dev/null | head -1 | awk '{print $3}')
-            echo "-- $s2 at $a"; r2 -q -c "aaa; axt @ $a" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g'
+          for f in fcn.00480a40 fcn.004818c0 fcn.00485980; do
+            echo "==== $f"
+            r2 -q -c "aaa; afi @ $f~size,callrefs" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | head -5
+            r2 -q -c "aaa; pdf @ $f" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150 | head -150
           done
