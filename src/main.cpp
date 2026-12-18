@@ -63,6 +63,18 @@ void writeStartupLog(Context& ctx, const std::string& base) {
   std::string text = std::string("BlindCraft ") + BLINDCRAFT_VERSION + "\n";
   if (isWine()) text += "Wine " + wineVersion() + "\n";
   text += ctx.speech.diagnostics();
+  {
+    // StarCraft asks for font\font.gid (Korean/Chinese/Japanese fonts it
+    // doesn't ship in other languages) when Windows' code page is multi-byte.
+    CPINFO cp{};
+    GetCPInfo(CP_ACP, &cp);
+    wchar_t sys[LOCALE_NAME_MAX_LENGTH] = {}, user[LOCALE_NAME_MAX_LENGTH] = {};
+    GetSystemDefaultLocaleName(sys, LOCALE_NAME_MAX_LENGTH);
+    GetUserDefaultLocaleName(user, LOCALE_NAME_MAX_LENGTH);
+    text += "Windows code page " + std::to_string(GetACP()) + " (up to " + std::to_string(cp.MaxCharSize) +
+            " bytes a character), OEM " + std::to_string(GetOEMCP()) + ", system locale " + narrow(sys) +
+            ", user locale " + narrow(user) + "\n";
+  }
   std::fwrite(text.data(), 1, text.size(), f);
   std::fclose(f);
 }

@@ -1305,6 +1305,20 @@ void Installer::logArchiveInventory(const std::string& scDir) {
 bool Installer::prepareLaunch(const std::string& scDir) {
   logPath_ = joinPath(exeDir(), "BlindCraft.log");
   logArchiveInventory(scDir);
+
+  // With a multi-byte Windows code page (most often Windows 11's "Beta: Use
+  // Unicode UTF-8 for worldwide language support"), StarCraft looks for
+  // font\font.gid, which only Asian-language versions have, and stops with a
+  // "Data File Error". Wine has no such setting, so this is Windows only.
+  CPINFO cp{};
+  GetCPInfo(CP_ACP, &cp);
+  if (!isWine() && (GetACP() == CP_UTF8 || cp.MaxCharSize > 1)) {
+    log("Windows code page " + std::to_string(GetACP()) + " is multi-byte; StarCraft will look for font\\font.gid");
+    const bool utf8 = GetACP() == CP_UTF8;
+    const int c = ask(ctx_.t(utf8 ? "CODEPAGE_UTF8" : "CODEPAGE_MULTIBYTE", {std::to_string(GetACP())}),
+                      {ctx_.t("CODEPAGE_START_ANYWAY"), ctx_.t("CODEPAGE_STOP")});
+    if (c != 0) return false;
+  }
   const std::string dll = joinPath(joinPath(scDir, "bwapi-data"), "BWAPI.dll");
   if (!fileExists(dll)) {
     const std::string bundled = joinPath(joinPath(exeDir(), "bwapi-data"), "BWAPI.dll");

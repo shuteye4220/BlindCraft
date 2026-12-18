@@ -2,6 +2,15 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.14
+
+- **The font.gid error.** English StarCraft has no `font\\font.gid`; the game
+  only asks for it when Windows' code page for non-Unicode programs is
+  multi-byte, most often because "Beta: Use Unicode UTF-8 for worldwide
+  language support" is switched on. BlindCraft now logs the code page and
+  locales at start, and before starting StarCraft it explains the problem and
+  how to switch the setting off, with a choice to start anyway.
+
 ## v0.1.0-alpha.13
 
 - **Diagnosing "Data File Error ... font\\font.gid".** Before each launch,
