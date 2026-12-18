@@ -29,14 +29,9 @@ jobs:
           sudo apt-get install -y -qq radare2 >/dev/null 2>&1 || true
           mkdir -p x && ./mpqinspect BW-1161.exe -x x
           tail -c +25 x/File00000345.xxx > sc.exe
-          echo "---- mapdata.dat in StarCraft 1.16.1"
-          a=$(r2 -q -c 'izz~mapdata' sc.exe 2>/dev/null | head -1 | awk '{print $3}')
-          echo "string at $a"
-          for x in $(r2 -q -c "aaa; axt @ $a" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -o '0x[0-9a-f]\{6,8\}' | sort -u | head -4); do
-            echo "== reference at $x"
-            r2 -q -c "aaa; pd -6 @ $x; pd 6 @ $x; pxw 64 @ $x" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150
-          done
-          echo "---- the arr table around the string's references (name, buffer, size)"
-          r2 -q -c "aaa; axt @ $a" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g'
-          echo "---- mapdata.dat in the patch"
-          ./mpqinspect BW-1161.exe -t patch.lst hdfiles.lst revert.lst | tr -d '\r' | grep -i -n 'mapdata\|arr\\' | head
+          echo "---- dat descriptor tables"
+          for t in 0x512ba0 0x512b90 0x512bb0; do r2 -q -c "pxw 32 @ $t" sc.exe 2>/dev/null; done
+          echo "---- the dat loader fcn.004d2e80"
+          r2 -q -c "aaa; pdf @ fcn.004d2e80" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150 | head -60
+          echo "---- other arr loads in the same function, with their tables"
+          r2 -q -c "aaa; pdf @ fcn.004daf30" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -B2 'call fcn.004d2e80' | grep -E 'push str|mov eax, 0x' | cut -c1-150
