@@ -39,17 +39,24 @@ std::string authorDescription(const std::string& scDir) {
 
 std::vector<std::string> Session::mapInfoLines() {
   std::vector<std::string> lines;
+  mapInfoGo_.clear();
   MapGrid g;
   g.width = mapW_;
   g.height = mapH_;
   g.walkable.assign(static_cast<size_t>(mapW_ * mapH_), 0);
   g.level.assign(static_cast<size_t>(mapW_ * mapH_), 0);
+  const size_t cellW = static_cast<size_t>(mapW_) * 4;
+  std::vector<uint8_t> cells(cellW * static_cast<size_t>(mapH_) * 4, 0);
   for (int y = 0; y < mapH_; ++y)
     for (int x = 0; x < mapW_; ++x) {
       // A tile is ground when most of its 16 walk cells are walkable.
       int walk = 0;
       for (int wy = 0; wy < 4; ++wy)
-        for (int wx = 0; wx < 4; ++wx) walk += Broodwar->isWalkable(x * 4 + wx, y * 4 + wy) ? 1 : 0;
+        for (int wx = 0; wx < 4; ++wx) {
+          const bool w = Broodwar->isWalkable(x * 4 + wx, y * 4 + wy);
+          cells[static_cast<size_t>(y * 4 + wy) * cellW + static_cast<size_t>(x * 4 + wx)] = w;
+          walk += w ? 1 : 0;
+        }
       const size_t i = static_cast<size_t>(y * mapW_ + x);
       g.walkable[i] = walk >= 8;
       g.level[i] = static_cast<uint8_t>(std::min(2, Broodwar->getGroundHeight(x, y) / 2));
@@ -70,6 +77,32 @@ std::vector<std::string> Session::mapInfoLines() {
     const std::string where = area == Compass::Here ? ctx_.t("MAP_IN_CENTRE") : ctx_.t("MAP_IN_AREA", {ctx_.t(compassKey(area))});
     lines.push_back(f.yourLevel >= 0 ? ctx_.t("MAP_YOUR_BASE", {where, ctx_.t(levelKey(f.yourLevel))})
                                      : ctx_.t("MAP_YOUR_BASE_NO_LEVEL", {where}));
+  }
+  // Ways into your main base.
+  if (g.you >= 0) {
+    const GridPoint st = g.starts[static_cast<size_t>(g.you)];
+    const MainFacts mf = analyseMain(g, cells, st);
+    if (mf.valid) {
+      auto pad = [&] { while (mapInfoGo_.size() < lines.size()) mapInfoGo_.push_back(TilePositions::Invalid); };
+      if (mf.exits.empty()) {
+        lines.push_back(ctx_.t("MAIN_NO_WAY_IN"));
+      } else if (mf.open) {
+        lines.push_back(ctx_.t("MAIN_OPEN", {arg(static_cast<int>(mf.exits.size()))}));
+      } else {
+        lines.push_back(mf.exits.size() == 1 ? ctx_.t("MAIN_ONE_WAY_IN")
+                                             : ctx_.t("MAIN_WAYS_IN", {arg(static_cast<int>(mf.exits.size()))}));
+        for (const MainExit& e : mf.exits) {
+          pad();
+          const Bearing br = bearing(st.x + 2, st.y + 1, e.at.x, e.at.y, 1);
+          const std::string updown = ctx_.t(e.toLevel < mf.level ? "MAIN_DOWN_TO" : "MAIN_UP_TO", {ctx_.t(levelKey(e.toLevel))});
+          lines.push_back(ctx_.t("MAIN_EXIT", {arg(e.width), arg(br.distance), ctx_.t(compassKey(br.dir)), updown,
+                                               squareName(e.at.x / squareSize(), e.at.y / squareSize())}));
+          mapInfoGo_.push_back(TilePosition(e.at.x, e.at.y));
+        }
+        if (mf.exits.size() <= 2 && mf.exits.front().width <= 6) lines.push_back(ctx_.t("MAIN_DEFENSIBLE"));
+      }
+      pad();
+    }
   }
   // Land: one piece, or islands.
   if (f.lands.size() <= 1) {
@@ -109,11 +142,14 @@ std::vector<std::string> Session::mapInfoLines() {
                                                    b.geysers ? ctx_.t("MAP_WITH_GAS") : ctx_.t("MAP_NO_GAS")});
       if (f.lands.size() > 1 && b.land != f.yourLand) line += ", " + ctx_.t("MAP_OTHER_LAND");
       line += ", " + ctx_.t("MAP_SQUARE", {squareName(b.at.x / squareSize(), b.at.y / squareSize())});
+      while (mapInfoGo_.size() < lines.size()) mapInfoGo_.push_back(TilePositions::Invalid);
       lines.push_back(line);
+      mapInfoGo_.push_back(TilePosition(b.at.x, b.at.y));
     }
   }
   const std::string author = authorDescription(ctx_.scDir);
   if (!author.empty()) lines.push_back(ctx_.t("MAP_AUTHOR", {author}));
+  while (mapInfoGo_.size() < lines.size()) mapInfoGo_.push_back(TilePositions::Invalid);
   return lines;
 }
 
@@ -122,7 +158,22 @@ void Session::openMapInfo() {
   Menu m;
   m.title = ctx_.t("MAP_ABOUT");
   MenuPage page{ctx_.t("MAP_ABOUT"), {}};
-  for (const auto& l : mapInfo_) page.items.push_back({l, nullptr});
+  for (size_t i = 0; i < mapInfo_.size(); ++i) {
+    const TilePosition go = i < mapInfoGo_.size() ? mapInfoGo_[i] : TilePositions::Invalid;
+    if (!go.isValid()) {
+      page.items.push_back({mapInfo_[i], nullptr});
+      continue;
+    }
+    // Enter on a way in: go there (zoomed in, on the exact tile).
+    page.items.push_back({mapInfo_[i] + " " + ctx_.t("MAIN_ENTER_GOES"), [this, go] {
+      target_ = nullptr;
+      if (rts_) {
+        setSquare(go.x / squareSize(), go.y / squareSize(), false);
+        zoom_ = true;
+      }
+      setCursor(go, true, true);
+    }});
+  }
   m.pages.push_back(std::move(page));
   openMenu(std::move(m));
 }

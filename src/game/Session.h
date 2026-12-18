@@ -140,6 +140,7 @@ class Session {
   void openMapInfo();
   std::vector<std::string> mapInfoLines();
   std::vector<std::string> mapInfo_;  // worked out once per match
+  std::vector<BWAPI::TilePosition> mapInfoGo_;  // per line: where Enter takes you (Invalid: nowhere)
 
   // ---- where you can build (BuildLayer.cpp)
   enum class BuildHere { Yes, NeedsPower, NeedsCreep, OnCreep, Blocked, Unexplored };

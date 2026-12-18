@@ -555,6 +555,54 @@ void testMapOverview() {
   CHECK(bc::analyseMap(bad).lands.empty());
 }
 
+void testMainExits() {
+  // 30x20 tiles. A high plateau in the north-west (x < 12, y < 10) with a
+  // cliff face (unwalkable) around it, except a ramp 3 tiles wide at
+  // x 5..7 on its south side. Everything else is low ground.
+  bc::MapGrid g;
+  g.width = 30;
+  g.height = 20;
+  g.level.assign(600, 0);
+  g.walkable.assign(600, 1);
+  for (int y = 0; y < 10; ++y)
+    for (int x = 0; x < 12; ++x) g.level[static_cast<size_t>(y * 30 + x)] = 1;
+  std::vector<uint8_t> walk(120 * 80, 1);
+  auto block = [&](int tx, int ty) {
+    for (int cy = 0; cy < 4; ++cy)
+      for (int cx = 0; cx < 4; ++cx) walk[static_cast<size_t>((ty * 4 + cy) * 120 + tx * 4 + cx)] = 0;
+  };
+  for (int x = 0; x <= 12; ++x)
+    if (x < 5 || x > 7) block(x, 10);  // south cliff, ramp gap at 5..7
+  for (int y = 0; y <= 10; ++y) block(12, y);  // east cliff
+  bc::MainFacts m = bc::analyseMain(g, walk, {2, 2});
+  CHECK(m.valid);
+  CHECK_EQ(m.level, 1);
+  CHECK_EQ(m.exits.size(), static_cast<size_t>(1));
+  if (!m.exits.empty()) {
+    CHECK_EQ(m.exits[0].width, 3);
+    CHECK_EQ(m.exits[0].toLevel, 0);
+    CHECK_EQ(m.exits[0].at.x, 6);
+    CHECK_EQ(m.exits[0].at.y, 10);
+  }
+  CHECK(!m.open);
+  CHECK_EQ(m.tiles, 120);  // the 12x10 plateau; the ramp row (y 10) is low ground
+
+  // Close the ramp: an island plateau, no way in.
+  block(5, 10);
+  block(6, 10);
+  block(7, 10);
+  m = bc::analyseMain(g, walk, {2, 2});
+  CHECK(m.exits.empty());
+
+  // Starting on the low ground: a huge open area.
+  m = bc::analyseMain(g, walk, {20, 15});
+  CHECK_EQ(m.level, 0);
+  CHECK(m.open);
+
+  // Wrong sizes give nothing.
+  CHECK(!bc::analyseMain(g, std::vector<uint8_t>(5, 1), {2, 2}).valid);
+}
+
 int main() {
   testText();
   testLang();
@@ -572,6 +620,7 @@ int main() {
   testWav();
   testUnitSounds();
   testMapOverview();
+  testMainExits();
   std::printf("%d checks, %d failures\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;
 }

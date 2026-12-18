@@ -53,4 +53,24 @@ struct MapFacts {
 
 MapFacts analyseMap(const MapGrid& g);
 
+// Ways into your main base. Uses StarCraft's walk grid (4x4 cells per tile),
+// where cliff faces are unwalkable, so only real ramps connect ground of
+// different heights.
+struct MainExit {
+  GridPoint at;      // middle of the way in, in tiles
+  int width = 0;     // about this many tiles wide
+  int toLevel = 0;   // ground level on the other side
+};
+struct MainFacts {
+  bool valid = false;
+  int level = 0;           // your main's ground level
+  int tiles = 0;           // its size, in tiles
+  int sharePct = 0;        // of all the walkable ground
+  bool open = false;       // too big or too many ways in to be a stronghold
+  std::vector<MainExit> exits;  // widest first
+};
+// `walkCells` is (width*4) x (height*4), 1 = walkable; `start` is your start
+// location's tile.
+MainFacts analyseMain(const MapGrid& g, const std::vector<uint8_t>& walkCells, GridPoint start);
+
 } // namespace bc

@@ -189,7 +189,7 @@ work in single player.
 | Space | Who you command |
 | F3 | Game time |
 | F4 | What's in production, idle production buildings |
-| F9 | About this map: size, start locations, your base, whether the ground is all connected or split into islands, high and low ground, the nearest bases to expand to, and the map author's own description. One sentence per line: arrows to read, Escape to close. Also in the game menu. |
+| F9 | About this map: size, start locations, your base, the ways into your main base (each ramp's width, direction and square; Enter on one goes there), whether the ground is all connected or split into islands, high and low ground, the nearest bases to expand to (Enter goes there), and the map author's own description. One sentence per line: arrows to read, Escape to close. Also in the game menu. |
 | Shift+F9 | Enemies seen |
 | F1 | Help |
 | F2 / F6 | Repeat the last message |

@@ -2,6 +2,16 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.26
+
+- **F9 tells you how defensible your base is.** It works out your main base
+  (the connected ground at its height, on StarCraft's fine walking grid, so
+  cliffs count as walls) and every way into it: "about 3 tiles wide, 9 tiles
+  south-east of your base, down to low ground, square c4". It says when a
+  base has no way in on foot, or is on open ground with no single ramp
+  guarding it, and when a narrow way in can be held by a few units. Enter on
+  a way in, or on one of the nearest expansions, takes you there.
+
 ## v0.1.0-alpha.25
 
 - **Worker autopilot no longer sends everyone to gas.** Workers carrying gas

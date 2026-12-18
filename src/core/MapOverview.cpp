@@ -2,6 +2,7 @@
 #include "MapOverview.h"
 
 #include <algorithm>
+#include <map>
 #include <climits>
 #include <cstdlib>
 
@@ -172,6 +173,114 @@ MapFacts analyseMap(const MapGrid& g) {
     b.land = l >= 0 ? landOf[static_cast<size_t>(l)] : -1;
     f.bases.push_back(b);
   }
+  return f;
+}
+
+MainFacts analyseMain(const MapGrid& g, const std::vector<uint8_t>& walk, GridPoint start) {
+  MainFacts f;
+  const int tw = g.width, th = g.height, W = tw * 4, H = th * 4;
+  if (tw <= 0 || th <= 0 || walk.size() != static_cast<size_t>(W) * static_cast<size_t>(H) ||
+      g.level.size() != static_cast<size_t>(tw) * static_cast<size_t>(th))
+    return f;
+  auto cell = [W](int x, int y) { return static_cast<size_t>(y) * static_cast<size_t>(W) + static_cast<size_t>(x); };
+  auto levelAt = [&](int cx, int cy) {
+    return static_cast<int>(std::min<uint8_t>(g.level[static_cast<size_t>((cy / 4) * tw + cx / 4)], 2));
+  };
+  // A walkable cell near the middle of the start location's base.
+  int sx = -1, sy = -1;
+  const int ox = start.x * 4 + 8, oy = start.y * 4 + 6;
+  for (int r = 0; r <= 24 && sx < 0; ++r)
+    for (int dy = -r; dy <= r && sx < 0; ++dy)
+      for (int dx = -r; dx <= r; ++dx) {
+        if (std::max(std::abs(dx), std::abs(dy)) != r) continue;
+        const int x = ox + dx, y = oy + dy;
+        if (x >= 0 && y >= 0 && x < W && y < H && walk[cell(x, y)]) {
+          sx = x;
+          sy = y;
+          break;
+        }
+      }
+  if (sx < 0) return f;
+  f.level = levelAt(sx, sy);
+  // The main: ground at the same height, reached without stepping diagonally
+  // (diagonal steps would slip between cliff corners).
+  std::vector<uint8_t> inMain(walk.size(), 0);
+  std::vector<std::pair<int, int>> stack{{sx, sy}};
+  inMain[cell(sx, sy)] = 1;
+  long cells = 0, walkable = 0;
+  for (uint8_t v : walk) walkable += v;
+  std::vector<std::pair<int, int>> edge;  // walkable cells of another height touching the main
+  std::vector<uint8_t> isEdge(walk.size(), 0);
+  static const int dx4[] = {1, -1, 0, 0}, dy4[] = {0, 0, 1, -1};
+  while (!stack.empty()) {
+    const auto c = stack.back();
+    stack.pop_back();
+    ++cells;
+    for (int k = 0; k < 4; ++k) {
+      const int nx = c.first + dx4[k], ny = c.second + dy4[k];
+      if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+      const size_t j = cell(nx, ny);
+      if (!walk[j] || inMain[j]) continue;
+      if (levelAt(nx, ny) == f.level) {
+        inMain[j] = 1;
+        stack.push_back({nx, ny});
+      } else if (!isEdge[j]) {
+        isEdge[j] = 1;
+        edge.push_back({nx, ny});
+      }
+    }
+  }
+  f.valid = true;
+  f.tiles = static_cast<int>(cells / 16);
+  f.sharePct = walkable ? static_cast<int>(cells * 100 / walkable) : 0;
+  if (edge.size() > 20000) {  // ground of many heights everywhere: no clear ways in
+    f.open = true;
+    return f;
+  }
+  // Group edge cells that lie within 2 cells of each other into one way in.
+  std::vector<int> group(edge.size(), -1);
+  std::vector<MainExit> exits;
+  for (size_t i = 0; i < edge.size(); ++i) {
+    if (group[i] >= 0) continue;
+    const int id = static_cast<int>(exits.size());
+    group[i] = id;
+    std::vector<size_t> todo{i};
+    int minX = edge[i].first, maxX = minX, minY = edge[i].second, maxY = minY, n = 0;
+    long sumX = 0, sumY = 0;
+    std::map<int, int> levels;
+    while (!todo.empty()) {
+      const size_t c = todo.back();
+      todo.pop_back();
+      ++n;
+      sumX += edge[c].first;
+      sumY += edge[c].second;
+      ++levels[levelAt(edge[c].first, edge[c].second)];
+      minX = std::min(minX, edge[c].first);
+      maxX = std::max(maxX, edge[c].first);
+      minY = std::min(minY, edge[c].second);
+      maxY = std::max(maxY, edge[c].second);
+      for (size_t j = 0; j < edge.size(); ++j)
+        if (group[j] < 0 && std::abs(edge[j].first - edge[c].first) <= 2 &&
+            std::abs(edge[j].second - edge[c].second) <= 2) {
+          group[j] = id;
+          todo.push_back(j);
+        }
+    }
+    MainExit e;
+    e.at = {static_cast<int>(sumX / n / 4), static_cast<int>(sumY / n / 4)};
+    e.width = (std::max(maxX - minX, maxY - minY) + 1 + 3) / 4;
+    int best = 0;
+    for (const auto& l : levels)
+      if (l.second > best) {
+        best = l.second;
+        e.toLevel = l.first;
+      }
+    // A few stray cells (a doodad's edge) are not a way in.
+    if (n >= 3) exits.push_back(e);
+  }
+  std::sort(exits.begin(), exits.end(), [](const MainExit& a, const MainExit& b) { return a.width > b.width; });
+  f.exits = std::move(exits);
+  f.open = f.sharePct >= 35 || f.exits.size() > 4;
   return f;
 }
 
