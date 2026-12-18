@@ -34,6 +34,6 @@ jobs:
           addr=$(r2 -q -c 'izz~unable to load file' x/File00000220.exe 2>/dev/null | grep -i "from %s" | head -1 | awk '{print $3}')
           echo "string at $addr"
           r2 -q -c "aaa; axt @ $addr" x/File00000220.exe 2>/dev/null | head
-          fn=$(r2 -q -c "aaa; axt @ $addr" x/File00000220.exe 2>/dev/null | head -1 | awk '{print $2}')
-          echo "used in $fn"
-          r2 -q -c "aaa; s $fn; pdf" x/File00000220.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | head -400
+          r2 -q -c "aaa; pd -180 @ 0x40a573; pd 40 @ 0x40a573" x/File00000220.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-140
+          echo "---- strings near"
+          r2 -q -c 'izz~archive' x/File00000220.exe 2>/dev/null | grep -v -E 'jour|archivio|Archiv |archiwum' | head -40
