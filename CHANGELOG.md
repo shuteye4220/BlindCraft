@@ -2,6 +2,17 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.10
+
+- **Finds files the CD archives don't name.** Some files on the CDs (such as
+  `battle.snp`) have no name in the archive, so BlindCraft couldn't find them
+  and the patch failed with "unable to load file 'battle.snp'". BlindCraft now
+  also tries every folder the archive uses, and identifies unnamed programs
+  (`.exe`, `.dll`, `.snp`) by the original file name in their version
+  details. This applies to both the install and the patch preparation.
+- **Re-patch details go into `BlindCraft.log`**, including which file came
+  from where and Blizzard's own patch logs, so one log has everything.
+
 ## v0.1.0-alpha.9
 
 - **The patch finds its files.** Blizzard's patch updates each file from the

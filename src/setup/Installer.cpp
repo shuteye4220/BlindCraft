@@ -2,8 +2,11 @@
 #include "Installer.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <cwchar>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <set>
 #include <system_error>
 
@@ -78,6 +81,64 @@ std::vector<std::string> archiveNames(const MpqArchive& mpq) {
   for (const Wanted& w : kFiles)
     for (const char* p : kPrefixes) probes.push_back(std::string(p) + w.name);
   return mpq.list(probes);
+}
+
+// The original file name a Windows program or DLL (.exe, .dll, .snp) gives
+// in its version details, lower case, or "" if it has none.
+std::string programOriginalName(const std::string& bytes, const std::string& scratchPath) {
+  if (bytes.size() < 64 || bytes[0] != 'M' || bytes[1] != 'Z') return {};
+  {
+    FILE* f = nullptr;
+    if (_wfopen_s(&f, widen(scratchPath).c_str(), L"wb") != 0 || !f) return {};
+    std::fwrite(bytes.data(), 1, bytes.size(), f);
+    std::fclose(f);
+  }
+  std::string name;
+  const std::wstring w = widen(scratchPath);
+  DWORD handle = 0;
+  const DWORD size = GetFileVersionInfoSizeW(w.c_str(), &handle);
+  std::vector<BYTE> data(size);
+  if (size && size < 1024 * 1024 && GetFileVersionInfoW(w.c_str(), 0, size, data.data())) {
+    struct Lang {
+      WORD lang, page;
+    }* langs = nullptr;
+    UINT len = 0;
+    if (VerQueryValueW(data.data(), L"\\VarFileInfo\\Translation", reinterpret_cast<void**>(&langs), &len)) {
+      for (UINT i = 0; i < len / sizeof(Lang) && name.empty(); ++i) {
+        for (const wchar_t* field : {L"OriginalFilename", L"InternalName"}) {
+          wchar_t key[96];
+          swprintf(key, 96, L"\\StringFileInfo\\%04x%04x\\%s", langs[i].lang, langs[i].page, field);
+          wchar_t* value = nullptr;
+          UINT vlen = 0;
+          if (VerQueryValueW(data.data(), key, reinterpret_cast<void**>(&value), &vlen) && value && vlen > 1) {
+            name = toLower(trim(narrow(value)));
+            if (!name.empty()) break;
+          }
+        }
+      }
+    }
+  }
+  DeleteFileW(w.c_str());
+  return name;
+}
+
+// Unnamed programs in the archive, by the name they give themselves.
+// Unnamed entries are only read if they start like a program (MZ) and are
+// at most 4 MB, so this stays quick on a CD archive.
+std::map<std::string, std::string> identifyUnnamedPrograms(const MpqArchive& mpq, const std::string& scratchDir) {
+  std::map<std::string, std::string> found;
+  const std::string scratch = joinPath(scratchDir, "bc-identify.tmp");
+  for (const auto& pseudo : mpq.unnamed()) {
+    std::string head;
+    if (!mpq.read(pseudo, 2, head) || head != "MZ") continue;
+    const int64_t size = mpq.size(pseudo);
+    if (size <= 0 || size > 4 * 1024 * 1024) continue;
+    std::string bytes;
+    if (!mpq.read(pseudo, static_cast<size_t>(size), bytes)) continue;
+    const std::string original = programOriginalName(bytes, scratch);
+    if (!original.empty() && !found.count(original)) found[original] = pseudo;
+  }
+  return found;
 }
 
 bool hasBaseName(const std::vector<std::string>& names, const char* wanted) {
@@ -427,6 +488,8 @@ bool Installer::extractFrom(const std::string& archive, Disc kind, const std::st
   for (const auto& n : names) log("  " + n);
 
   std::set<std::string> done;
+  std::map<std::string, std::string> programs;  // unnamed programs, looked at only if needed
+  bool identified = false;
   bool missingRequired = false;
   for (const Wanted& w : kFiles) {
     if (w.fromBroodWar != bw) continue;
@@ -436,6 +499,18 @@ bool Installer::extractFrom(const std::string& archive, Disc kind, const std::st
     std::string match;
     for (const auto& n : names)
       if (toLower(baseName(n)) == want && (match.empty() || n.size() < match.size())) match = n;
+    if (match.empty()) {
+      if (!identified) {
+        programs = identifyUnnamedPrograms(mpq, dir);
+        identified = true;
+      }
+      auto it = programs.find(want);
+      if (it == programs.end()) it = programs.find(want.substr(0, want.find('.')));
+      if (it != programs.end()) {
+        match = it->second;
+        log("Identified " + std::string(w.name) + " as " + match);
+      }
+    }
     if (match.empty()) {
       if (w.required) {
         missingRequired = true;
@@ -672,13 +747,44 @@ void Installer::preparePatchTargets(const std::string& dir) {
       log("Patch prep: can't open " + archive);
       continue;
     }
-    const auto names = archiveNames(mpq);
+    // Named files, plus each target tried in every folder the archive uses.
+    std::vector<std::string> probes;
+    std::set<std::string> folders(std::begin(kPrefixes), std::end(kPrefixes));
+    for (const auto& n : mpq.list({})) {
+      const size_t slash = n.find_last_of('\\');
+      if (slash != std::string::npos && folders.size() < 200) folders.insert(n.substr(0, slash + 1));
+    }
+    for (const auto& f : folders)
+      for (const char* t : kPatchTargets) probes.push_back(f + t);
+    const auto names = mpq.list(probes);
+    std::map<std::string, std::string> programs;
+    bool identified = false;
+    log("Patch prep: " + std::string(archiveName) + " has " + std::to_string(names.size()) + " named files and " +
+        std::to_string(mpq.unnamed().size()) + " unnamed ones");
+
     for (const char* target : kPatchTargets) {
       const std::string want = toLower(target);
       if (placed.count(want)) continue;
-      std::string match;
+      std::string match, how = "by name";
       for (const auto& n : names)
         if (toLower(baseName(n)) == want && (match.empty() || n.size() < match.size())) match = n;
+      if (match.empty()) {
+        if (!identified) {
+          programs = identifyUnnamedPrograms(mpq, dir);
+          identified = true;
+          std::string list;
+          for (const auto& [orig, pseudo] : programs) list += " " + orig + "=" + pseudo;
+          log("Patch prep: unnamed programs in " + std::string(archiveName) + ":" + (list.empty() ? " none" : list));
+        }
+        // "battle.snp", or just "battle" if that is all the file says.
+        const std::string stem = want.substr(0, want.find('.'));
+        auto it = programs.find(want);
+        if (it == programs.end()) it = programs.find(stem);
+        if (it != programs.end()) {
+          match = it->second;
+          how = "identified from its version details";
+        }
+      }
       if (match.empty()) continue;
       const std::string dest = joinPath(dir, target);
       // Through a temporary name, so a failed copy can't leave half a file.
@@ -686,7 +792,8 @@ void Installer::preparePatchTargets(const std::string& dir) {
       if (mpq.extract(match, tmp, nullptr) &&
           MoveFileExW(widen(tmp).c_str(), widen(dest).c_str(), MOVEFILE_REPLACE_EXISTING)) {
         placed.insert(want);
-        log("Patch prep: " + std::string(target) + " from " + archiveName + " (" + match + ")");
+        log("Patch prep: " + std::string(target) + " from " + archiveName + " (" + match + ", " + how + ", " +
+            std::to_string(mpq.size(match)) + " bytes)");
       } else {
         DeleteFileW(widen(tmp).c_str());
         log("Patch prep: FAILED " + std::string(target) + " from " + archiveName);
@@ -695,7 +802,8 @@ void Installer::preparePatchTargets(const std::string& dir) {
   }
   for (const char* target : kPatchTargets)
     if (!placed.count(toLower(target)))
-      log(std::string("Patch prep: ") + target + (fileExists(joinPath(dir, target)) ? " kept as it was" : " is on neither CD"));
+      log(std::string("Patch prep: ") + target +
+          (fileExists(joinPath(dir, target)) ? " kept as it was (not found on the CDs)" : " is on neither CD"));
 }
 
 bool Installer::patch(const std::string& dir) {
@@ -894,10 +1002,8 @@ bool Installer::checkVersion(const std::string& scDir) {
                       {ctx_.t("VERSION_PATCH"), ctx_.t("VERSION_START_ANYWAY"), ctx_.t("VERSION_EXIT")});
     if (c == 1) return true;
     if (c != 0) return false;
-    logPath_ = joinPath(scDir, "BlindCraft-install.log");
     const bool ok = patch(scDir);
-    logPath_ = joinPath(exeDir(), "BlindCraft.log");
-    log(std::string("Re-patch: ") + (ok ? "done" : "failed or cancelled; details in BlindCraft-install.log"));
+    log(std::string("Re-patch: ") + (ok ? "done" : "failed or cancelled"));
   }
 }
 
