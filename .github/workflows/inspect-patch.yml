@@ -38,13 +38,17 @@ jobs:
           for p in progs/*; do
             echo "$p $(stat -c %s "$p") $(strings -n 6 "$p" | grep -i -c 'font\\font') $(strings -el "$p" | grep -m1 -A1 -i 'ProductVersion' | tail -1)"
           done
-          sc=$(for p in progs/*; do if strings -n 6 "$p" | grep -q -i 'font\\font.gid'; then echo "$p"; fi; done | head -1)
-          echo "StarCraft.exe candidate: $sc"
-          strings -n 5 "$sc" | grep -i -E 'font|\.gid|\.clu' | head -30
-          addr=$(r2 -q -c 'izz~font.gid' "$sc" 2>/dev/null | head -1 | awk '{print $3}')
-          echo "font.gid string at $addr"
-          r2 -q -c "aaa; axt @ $addr" "$sc" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g'
-          for a in $(r2 -q -c "aaa; axt @ $addr" "$sc" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -o '0x4[0-9a-f]\{5\}' | sort -u | head -3); do
-            echo "==== around $a"
-            r2 -q -c "aaa; pd -60 @ $a; pd 30 @ $a" "$sc" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150
+          sc=progs/File00000345.xxx.bin
+          echo "---- strings"
+          strings -n 3 -t x "$sc" | grep -i -E 'gid|clu|fnt|font' | head -40
+          for pat in 'gid' 'font%'; do
+            a=$(r2 -q -c "izz~$pat" "$sc" 2>/dev/null | head -3 | awk '{print $3}')
+            for addr in $a; do
+              echo "==== xrefs to $pat at $addr"
+              r2 -q -c "aaa; axt @ $addr" "$sc" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | head -5
+              for x in $(r2 -q -c "aaa; axt @ $addr" "$sc" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -o '0x4[0-9a-f]\{5\}' | sort -u | head -2); do
+                echo "== code around $x"
+                r2 -q -c "aaa; pd -45 @ $x; pd 25 @ $x" "$sc" 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150
+              done
+            done
           done
