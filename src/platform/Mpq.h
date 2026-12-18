@@ -23,6 +23,11 @@ class MpqArchive {
   bool isOpen() const { return handle_ != nullptr; }
 
   bool has(const std::string& name) const;
+  // Language tags (LCIDs, 0 = neutral) the archive holds `name` under.
+  // Storm, like StormLib, only finds a tagged file when asked for that tag.
+  std::vector<unsigned> locales(const std::string& name) const;
+  // Extract the copy stored under one language tag.
+  bool extractLocale(const std::string& name, unsigned lcid, const std::string& destPath) const;
   // Names from the archive's internal (listfile) plus any of `extraNames`
   // that exist. Old archives may have no listfile, so callers pass the
   // names they expect.

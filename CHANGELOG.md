@@ -2,6 +2,20 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.15
+
+- **Missing fonts ("Data File Error ... font\\font.gid").** Reading
+  StarCraft 1.16.1 showed it always loads `font\\font.gid` and the
+  `font\\font*.fnt` files right after opening its archives, without a
+  language tag, so the Windows-settings warning from alpha.14 was not the
+  cause. Before each launch BlindCraft now checks that the game archives
+  hold these files untagged. For any that are missing it searches the
+  installed archives (including language-tagged copies), the CD archives,
+  and the data archives stored inside the CD archives, then adds what it
+  finds to `patch_rt.mpq`. The original is kept as `patch_rt.mpq.before-fonts`.
+  Everything it finds, and the CD archives' named contents, goes into
+  `BlindCraft.log`.
+
 ## v0.1.0-alpha.14
 
 - **The font.gid error.** English StarCraft has no `font\\font.gid`; the game

@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <set>
 #include <system_error>
 
@@ -1302,9 +1303,127 @@ void Installer::logArchiveInventory(const std::string& scDir) {
   }
 }
 
+namespace {
+// What StarCraft 1.16.1 loads from its archives before anything else
+// (gamedata.cpp/grid.cpp and font.cpp: "font\\%s.gid", "font\\%s.fnt" for
+// font8..font16x), with no language tag: StarCraft doesn't set one.
+const char* const kFontFiles[] = {"font\\font.gid", "font\\font.clu", "font\\font8.fnt",  "font\\font10.fnt",
+                                  "font\\font14.fnt", "font\\font16.fnt", "font\\font16x.fnt"};
+const char kFontArchive[] = "patch_rt.mpq";
+
+std::string localeList(const std::vector<unsigned>& l) {
+  std::string out;
+  for (unsigned v : l) {
+    char b[16];
+    std::snprintf(b, sizeof b, "%s%04x", out.empty() ? "" : " ", v);
+    out += b;
+  }
+  return out;
+}
+}  // namespace
+
+// StarCraft stops with "Data File Error ... font\font.gid" when no archive
+// holds its fonts untagged. Look for them on the CD archives, including the
+// data archives stored inside them, and add what's missing to patch_rt.mpq.
+void Installer::repairMissingFonts(const std::string& scDir) {
+  std::vector<std::string> missing;
+  {
+    std::vector<std::unique_ptr<MpqArchive>> installed;
+    for (const char* a : {"StarDat.mpq", "BrooDat.mpq", "patch_rt.mpq"}) {
+      auto m = std::make_unique<MpqArchive>();
+      if (m->open(joinPath(scDir, a))) installed.push_back(std::move(m));
+    }
+    for (const char* f : kFontFiles) {
+      bool neutral = false;
+      std::string where;
+      for (const auto& m : installed) {
+        const auto l = m->locales(f);
+        if (!l.empty()) where += " " + localeList(l);
+        if (std::find(l.begin(), l.end(), 0u) != l.end()) neutral = true;
+      }
+      if (!neutral) {
+        missing.push_back(f);
+        log(std::string("Fonts: ") + f + " missing untagged from the game archives" +
+            (where.empty() ? "" : "; tagged copies:" + where));
+      }
+    }
+  }
+  if (missing.empty()) return;
+
+  // Sources: the CD archives themselves, and every data archive they hold.
+  const std::string temp = joinPath(scDir, "bc-fonts.tmp");
+  std::error_code ec;
+  fs::create_directories(pathFromUtf8(temp), ec);
+  std::vector<std::pair<std::string, std::string>> add;
+  auto tryArchive = [&](const MpqArchive& m, const std::string& label) {
+    for (auto it = missing.begin(); it != missing.end();) {
+      const auto l = m.locales(*it);
+      if (l.empty()) {
+        ++it;
+        continue;
+      }
+      const unsigned pick = std::find(l.begin(), l.end(), 0u) != l.end()       ? 0u
+                            : std::find(l.begin(), l.end(), 0x409u) != l.end() ? 0x409u
+                                                                               : l.front();
+      const std::string out = joinPath(temp, std::to_string(add.size()) + ".bin");
+      if (m.extractLocale(*it, pick, out)) {
+        log("Fonts: " + *it + " found in " + label + " (tags " + localeList(l) + ")");
+        add.push_back({out, *it});
+        it = missing.erase(it);
+      } else {
+        ++it;
+      }
+    }
+  };
+  // Copies stored under a language tag in the installed archives first.
+  for (const char* a : {"patch_rt.mpq", "BrooDat.mpq", "StarDat.mpq"}) {
+    if (missing.empty()) break;
+    MpqArchive m;
+    if (m.open(joinPath(scDir, a))) tryArchive(m, a);
+  }
+  for (const char* cd : {"BroodWar.mpq", "StarCraft.mpq"}) {
+    if (missing.empty()) break;
+    MpqArchive m;
+    if (!m.open(joinPath(scDir, cd))) continue;
+    tryArchive(m, cd);
+    std::string named;
+    for (const auto& n : m.list({})) {
+      named += " " + n + "(" + std::to_string(m.size(n)) + ")";
+      if (missing.empty() || toLower(n).size() < 4 || toLower(n).compare(toLower(n).size() - 4, 4, ".mpq") != 0) continue;
+      const std::string inner = joinPath(temp, "inner.mpq");
+      if (!m.extract(n, inner, nullptr)) continue;
+      MpqArchive sub;
+      if (sub.open(inner)) {
+        tryArchive(sub, std::string(cd) + " > " + n);
+        sub.close();
+      }
+      DeleteFileW(widen(inner).c_str());
+    }
+    log(std::string("Fonts: ") + cd + " named files:" + named);
+  }
+  for (const auto& f : missing) log("Fonts: " + f + " not found on either CD");
+
+  if (!add.empty()) {
+    const std::string archive = joinPath(scDir, kFontArchive);
+    const std::string backup = archive + ".before-fonts";
+    if (!fileExists(backup)) CopyFileW(widen(archive).c_str(), widen(backup).c_str(), TRUE);
+    SetFileAttributesW(widen(archive).c_str(), FILE_ATTRIBUTE_NORMAL);
+    std::string error;
+    if (addFilesToArchive(archive, add, error)) {
+      log("Fonts: added " + std::to_string(add.size()) + " files to " + kFontArchive + " (original kept as " + backup + ")");
+      ctx_.say("FONTS_ADDED", {arg(static_cast<int>(add.size()))});
+    } else {
+      log("Fonts: " + error);
+    }
+  }
+  for (const auto& [path, name] : add) DeleteFileW(widen(path).c_str());
+  fs::remove_all(pathFromUtf8(temp), ec);
+}
+
 bool Installer::prepareLaunch(const std::string& scDir) {
   logPath_ = joinPath(exeDir(), "BlindCraft.log");
   logArchiveInventory(scDir);
+  repairMissingFonts(scDir);
 
   // With a multi-byte Windows code page (most often Windows 11's "Beta: Use
   // Unicode UTF-8 for worldwide language support"), StarCraft looks for

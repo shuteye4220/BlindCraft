@@ -76,6 +76,32 @@ bool MpqArchive::has(const std::string& name) const {
   return handle_ && SFileHasFile(static_cast<HANDLE>(handle_), mpqName(name).c_str());
 }
 
+std::vector<unsigned> MpqArchive::locales(const std::string& name) const {
+  std::vector<unsigned> out;
+  if (!handle_) return out;
+  static const unsigned kTry[] = {0,     0x409, 0x809, 0x1009, 0xc09, 0x407, 0x40a, 0x40c, 0x410,
+                                  0x416, 0x412, 0x404, 0x804,  0x411, 0x405, 0x415, 0x419};
+  for (unsigned lc : kTry) {
+    SFileSetLocale(lc);
+    HANDLE f = nullptr;
+    if (SFileOpenFileEx(static_cast<HANDLE>(handle_), mpqName(name).c_str(), SFILE_OPEN_FROM_MPQ, &f)) {
+      LCID got = 0;
+      SFileGetFileInfo(f, SFileInfoLocale, &got, sizeof(got), nullptr);
+      SFileCloseFile(f);
+      if (std::find(out.begin(), out.end(), static_cast<unsigned>(got)) == out.end()) out.push_back(got);
+    }
+  }
+  SFileSetLocale(0);
+  return out;
+}
+
+bool MpqArchive::extractLocale(const std::string& name, unsigned lcid, const std::string& destPath) const {
+  SFileSetLocale(lcid);
+  const bool ok = extract(name, destPath, nullptr);
+  SFileSetLocale(0);
+  return ok;
+}
+
 std::vector<std::string> MpqArchive::list(const std::vector<std::string>& extraNames) const {
   std::vector<std::string> out;
   if (!handle_) return out;
