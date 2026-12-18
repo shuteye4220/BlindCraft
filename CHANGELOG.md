@@ -2,6 +2,13 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.24
+
+- **Practice page** in the game menu (single player): StarCraft's own cheat
+  codes as switches, for learning the game without being overrun:
+  invincible units, fast building, no supply limit, extra resources, reveal
+  the map, and stopping the computer sharing your cheats or using spells.
+
 ## v0.1.0-alpha.23
 
 - **Defend helper** (optional, F10, Helpers): idle soldiers attack-move

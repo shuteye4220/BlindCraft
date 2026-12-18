@@ -45,6 +45,7 @@ void Session::openGameMenu() {
   game.items.push_back({ctx_.t("GM_RETURN"), [this] { ctx_.say("GAME_MENU_CLOSED"); }});
   game.items.push_back({ctx_.t("MAP_ABOUT"), [this] { openMapInfo(); }});
   if (!replay) game.items.push_back({ctx_.t("HELPERS"), [this] { openHelpersMenu(); }});
+  if (!multi && !replay) game.items.push_back({ctx_.t("PRACTICE"), [this] { openPracticeMenu(); }});
   game.items.push_back({Broodwar->isPaused() ? ctx_.t("GM_RESUME") : ctx_.t("GM_PAUSE"), [this] { togglePause(); }});
   if (!multi) {
     game.items.push_back({ctx_.t("GM_FASTER"), [this] { changeSpeed(+1); }, true});
@@ -118,6 +119,52 @@ void Session::openGameMenu() {
   }});
   menu.pages.push_back(std::move(settings));
   openMenu(std::move(menu));
+}
+
+void Session::openPracticeMenu(size_t at) {
+  // StarCraft's single-player cheat codes. Most are switches: sending the
+  // code again turns it off, so BlindCraft remembers which are on this game.
+  struct Cheat {
+    const char* code;
+    const char* label;
+    bool toggle;
+  };
+  static const Cheat cheats[] = {
+      {"power overwhelming", "CHEAT_INVINCIBLE", true},
+      {"operation cwal", "CHEAT_FAST", true},
+      {"food for thought", "CHEAT_SUPPLY", true},
+      {"show me the money", "CHEAT_MONEY", false},
+      {"black sheep wall", "CHEAT_REVEAL", true},
+      {"noglues", "CHEAT_NOGLUES", true},
+  };
+  Menu m;
+  m.title = ctx_.t("PRACTICE");
+  MenuPage page{ctx_.t("PRACTICE"), {}};
+  for (size_t i = 0; i < sizeof(cheats) / sizeof(cheats[0]); ++i) {
+    const Cheat c = cheats[i];
+    const bool on = cheatsOn_.count(c.code) > 0;
+    std::string label = ctx_.t(c.label);
+    if (c.toggle) label += ", " + ctx_.t(on ? "ON" : "OFF");
+    page.items.push_back({label, [this, c, i] {
+      if (Broodwar->isMultiplayer() || Broodwar->isReplay()) return;
+      Broodwar->sendText("%s", c.code);
+      if (c.toggle) {
+        const bool now = !cheatsOn_.count(c.code);
+        if (now) cheatsOn_.insert(c.code);
+        else cheatsOn_.erase(c.code);
+        ctx_.say("HELPER_SWITCHED", {ctx_.t(c.label), ctx_.t(now ? "ON" : "OFF")});
+      } else {
+        ctx_.say("CHEAT_DONE", {ctx_.t(c.label)});
+      }
+      openPracticeMenu(i + 1);
+    }});
+  }
+  page.items.push_back({ctx_.t("PRACTICE_NOTE"), nullptr});
+  m.item = at ? std::min(at - 1, page.items.size() - 1) : 0;
+  m.pages.push_back(std::move(page));
+  menus_.clear();
+  if (at == 0) openMenu(std::move(m));
+  else menus_.pushQuiet(std::move(m));
 }
 
 } // namespace bc

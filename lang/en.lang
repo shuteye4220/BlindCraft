@@ -631,3 +631,14 @@ BATTLE_UNSEEN=The enemy can't be seen.
 BATTLE_NOTHING=nothing
 HELPER_DEFEND=Defend: idle soldiers go after enemies that come close or attack their neighbours
 DEFENDING=Defending: {0} soldiers engaging at {1}
+
+# ---- practice (single player cheats)
+PRACTICE=Practice
+CHEAT_INVINCIBLE=Invincible units: nothing of yours can be hurt
+CHEAT_FAST=Fast building, training and research
+CHEAT_SUPPLY=No supply limit
+CHEAT_MONEY=Add 10000 minerals and gas
+CHEAT_REVEAL=Reveal the whole map
+CHEAT_DONE={0}: done
+CHEAT_NOGLUES=The computer can't share your cheats or use spells
+PRACTICE_NOTE=These are StarCraft's own single-player cheat codes; StarCraft says "Cheat enabled" on screen. Some, like fast building, can help the computer too unless you also switch on "The computer can't share your cheats". Each switches off again here.

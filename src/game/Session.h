@@ -118,6 +118,9 @@ class Session {
   BWAPI::TilePosition autoSpot(BWAPI::UnitType type, BWAPI::TilePosition around, BWAPI::Unit worker) const;
   void noteManual(const std::vector<BWAPI::Unit>& units, bool manual);
   void openHelpersMenu(size_t at = 0);
+  // Practice (single player): StarCraft's own cheat codes, sent as chat.
+  void openPracticeMenu(size_t at = 0);
+  std::set<std::string> cheatsOn_;  // toggles StarCraft flips each time the code is sent
   std::string battleList(const std::vector<BWAPI::Unit>& units) const;
   std::set<int> manual_;                    // workers the player sent somewhere themselves
   std::map<int, BWAPI::UnitType> keepTraining_;  // building id -> what it keeps making

@@ -166,6 +166,16 @@ multiplayer too. Settings are `helper_workers`, `helper_produce`,
 | Shift+M | Go to the rally square |
 | Ctrl+Shift+M | Clear the rally square |
 
+### Practice (single player)
+
+The game menu's Practice page sends StarCraft's own cheat codes, for
+learning without being overrun: invincible units ("power overwhelming"),
+fast building ("operation cwal"), no supply limit ("food for thought"),
+10000 minerals and gas ("show me the money"), reveal the map ("black sheep
+wall") and "noglues" (the computer can't share your cheats or use spells).
+Switches show whether they're on; choosing one again turns it off. They only
+work in single player.
+
 ### Information
 
 | Key | What it does |
