@@ -34,10 +34,12 @@ jobs:
           addr=$(r2 -q -c 'izz~unable to load file' x/File00000220.exe 2>/dev/null | grep -i "from %s" | head -1 | awk '{print $3}')
           echo "string at $addr"
           r2 -q -c "aaa; axt @ $addr" x/File00000220.exe 2>/dev/null | head
-          echo "==== command dispatcher"
-          r2 -q -c "aaa; pdf @ fcn.00408600" x/File00000220.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -E 'push (str|0x44)|str\.|call|0x40a0|0x40a1|0x409' | cut -c1-160 | head -120
-          echo "==== who calls the dispatcher"
-          r2 -q -c "aaa; axt @ fcn.00408600" x/File00000220.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g'
-          for a in $(r2 -q -c "aaa; axt @ fcn.00408600" x/File00000220.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | awk '{print $2}' | grep '^0x' | head -4); do
-            echo "== caller $a"; r2 -q -c "aaa; pd -30 @ $a; pd 6 @ $a" x/File00000220.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -E 'str\.|push|call' | cut -c1-160
+          echo "==== lists by name"
+          ./mpqinspect BW-1161.exe -h patch.lst hdfiles.lst revert.lst delete.lst optional.lst rename.lst | head -60
+          for n in patch.lst hdfiles.lst revert.lst; do
+            echo "== $n"; ./mpqinspect BW-1161.exe -x xn >/dev/null 2>&1; true
           done
+          echo "==== string compare used by the table lookup"
+          r2 -q -c "aaa; pdf @ fcn.0040fec0" x/File00000220.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150 | head -70
+          echo "==== hash"
+          r2 -q -c "aaa; pdf @ fcn.00410610" x/File00000220.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150 | head -50

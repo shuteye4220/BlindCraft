@@ -47,6 +47,16 @@ int main(int argc, char** argv) {
       SFileReadFile(f, buf.data(), static_cast<DWORD>(buf.size()), &got, nullptr);
       SFileCloseFile(f);
       std::printf("%s: %u bytes\n", argv[i], size);
+      if (size < 4000) {
+        HANDLE g = nullptr;
+        if (SFileOpenFileEx(mpq, argv[i], 0, &g)) {
+          std::vector<char> t(size + 1);
+          DWORD n = 0;
+          SFileReadFile(g, t.data(), size, &n, nullptr);
+          SFileCloseFile(g);
+          std::printf("----8<----\n%.*s\n---->8----\n", static_cast<int>(n), t.data());
+        }
+      }
       for (DWORD o = 0; o < got; o += 16) {
         std::printf("  %04x ", o);
         for (DWORD j = o; j < o + 16 && j < got; ++j) std::printf("%02x ", buf[j]);
