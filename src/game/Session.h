@@ -109,6 +109,8 @@ class Session {
   void helperBattles();
   void helperDefend();
   std::map<int, uint64_t> defendOrderedMs_;  // unit id -> when Defend last sent it
+  std::map<int, BWAPI::TilePosition> defendHome_;  // where Defend found it; it stays near
+  std::map<int, std::pair<int, uint64_t>> gasSent_;  // worker id -> (refinery id, when sent)
   // A Battle-summary area containing this tile counts the death; true if
   // it did (then the usual lost/killed announcement is skipped).
   bool battleDeath(BWAPI::Unit u);

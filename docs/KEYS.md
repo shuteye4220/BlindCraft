@@ -134,7 +134,9 @@ multiplayer too. Settings are `helper_workers`, `helper_produce`,
 `helper_supply` (off, warn, build) and `helper_battles` in `blindcraft.ini`.
 
 - **Worker autopilot**: idle workers near a base go to the least busy mineral
-  field, and each finished gas building gets 3 workers. Workers you send
+  field, and each finished gas building gets 3 workers (Helpers menu: 3, 2,
+  1, or none to leave gas to you; `helper_gas`). Extra workers on a gas
+  building go back to minerals, one a second. Workers you send
   somewhere yourself (move, attack, stop, hold, a scout far from home) are
   left alone until you send them back to minerals or gas, or to build.
 - **Keep producing**: with it on, a building's orders (A, or Enter in the
@@ -154,7 +156,9 @@ multiplayer too. Settings are `helper_workers`, `helper_produce`,
 
 - **Defend**: idle soldiers attack-move toward a visible enemy within 10
   tiles, or within 14 tiles when a unit of yours within 8 tiles is under
-  attack. They prefer units that fight back over buildings and workers,
+  attack. Each soldier has a home spot (where Defend first found it
+  standing; any order of yours sets a new one): it only goes after enemies
+  within 12 tiles of home, and walks back once nothing is left to fight. They prefer units that fight back over buildings and workers,
   only pick targets they can hit (ground or air), and leave alone units on
   hold position, siege mode, burrowed, loaded or disabled, and units that
   can't attack (Medics, transports, casters). Busy units (moving, already

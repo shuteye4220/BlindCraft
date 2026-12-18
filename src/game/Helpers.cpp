@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <climits>
 #include <map>
+#include <set>
 
 #include "Session.h"
 
@@ -62,7 +63,11 @@ void Session::runHelpers() {
 
 void Session::noteManual(const std::vector<Unit>& units, bool manual) {
   for (Unit u : units) {
-    if (!u || !u->getType().isWorker()) continue;
+    if (!u) continue;
+    // Any order of yours gives a soldier a new home spot for Defend.
+    defendHome_.erase(u->getID());
+    if (!u->getType().isWorker()) continue;
+    gasSent_.erase(u->getID());
     if (manual) manual_.insert(u->getID());
     else manual_.erase(u->getID());
   }
@@ -129,26 +134,81 @@ void Session::helperWorkers() {
   if (sent && chatterCooldown_.allow(ctx_.nowMs, "autoworkers"))
     ctx_.announce("AUTO_WORKERS", {arg(sent)});
 
-  // Gas: top each finished refinery up to 3, one worker per refinery per
-  // second, taking a miner that isn't carrying anything.
-  for (Unit r : refineries) {
-    int onGas = 0;
-    for (Unit w : workers) {
-      Unit target = w->getTarget() ? w->getTarget() : w->getOrderTarget();
-      if (target == r && (w->isGatheringGas() || w->isCarryingGas())) ++onGas;
+  // Gas: top each finished refinery up to the chosen number (helper_gas,
+  // 3 unless set; 0 leaves gas to you), one worker per refinery per second.
+  // A gas worker counts for its nearest refinery whether it's walking there,
+  // inside it, or carrying gas home (its target is then the depot, which is
+  // why counting by target alone sent everyone to gas). Workers sent in the
+  // last 15 seconds count too, until they've arrived.
+  const int perRefinery = std::max(0, std::min(3, ctx_.config.getInt("helper_gas", 3, 0, 3)));
+  if (perRefinery == 0 || refineries.empty()) return;
+  auto nearestRefinery = [&](Unit w) {
+    Unit best = nullptr;
+    int bestD = INT_MAX;
+    for (Unit r : refineries) {
+      const int d = w->getDistance(r);
+      if (d < bestD) {
+        bestD = d;
+        best = r;
+      }
     }
-    if (onGas >= 3) continue;
+    return best;
+  };
+  std::map<Unit, int> onGas;
+  std::set<int> counted;
+  for (Unit w : workers) {
+    if (w->isGatheringGas() || w->isCarryingGas()) {
+      Unit target = w->getTarget() ? w->getTarget() : w->getOrderTarget();
+      Unit r = target && target->getType().isRefinery() ? target : nearestRefinery(w);
+      if (r) ++onGas[r];
+      counted.insert(w->getID());
+    }
+  }
+  for (auto it = gasSent_.begin(); it != gasSent_.end();) {
+    Unit w = Broodwar->getUnit(it->first);
+    if (!w || !w->exists() || ctx_.nowMs - it->second.second > 15000 || counted.count(it->first)) {
+      it = gasSent_.erase(it);
+      continue;
+    }
+    if (Unit r = Broodwar->getUnit(it->second.first)) ++onGas[r];
+    ++it;
+  }
+  for (Unit r : refineries) {
+    if (onGas[r] >= perRefinery) continue;
     Unit best = nullptr;
     int bestD = 16 * 32;
     for (Unit w : workers) {
-      if (!w->isGatheringMinerals() || w->isCarryingMinerals() || manual_.count(w->getID())) continue;
+      if (!w->isGatheringMinerals() || w->isCarryingMinerals() || manual_.count(w->getID()) ||
+          gasSent_.count(w->getID()))
+        continue;
       const int dist = w->getDistance(r);
       if (dist < bestD) {
         bestD = dist;
         best = w;
       }
     }
-    if (best) best->gather(r);
+    if (best && best->gather(r)) gasSent_[best->getID()] = {r->getID(), ctx_.nowMs};
+  }
+  // Too many on one refinery (you added some, or the setting went down):
+  // send the extra back to minerals, one per second.
+  for (Unit r : refineries) {
+    if (onGas[r] <= perRefinery) continue;
+    for (Unit w : workers) {
+      if (!w->isGatheringGas() || w->isCarryingGas() || manual_.count(w->getID()) || nearestRefinery(w) != r ||
+          !w->isVisible())
+        continue;
+      Unit m = nullptr;
+      int bestD = INT_MAX;
+      for (Unit f : Broodwar->getMinerals()) {
+        const int d = f->getDistance(w);
+        if (d < bestD && d < 14 * 32) {
+          bestD = d;
+          m = f;
+        }
+      }
+      if (m) w->gather(m);
+      break;
+    }
   }
 }
 
@@ -465,6 +525,7 @@ void Session::helperDefend() {
   constexpr int kSeeRange = 10 * 32;    // an enemy this close gets attacked
   constexpr int kHelpRange = 8 * 32;    // a friend under attack this close gets help
   constexpr int kReach = 14 * 32;       // but never chase further than this
+  constexpr int kLeash = 12 * 32;       // nor after enemies this far from its home spot
   std::vector<Unit> enemies, hurtFriends;
   for (Unit u : Broodwar->getAllUnits()) {
     if (!u->exists() || !u->isVisible() || isClutterType(u->getType())) continue;
@@ -475,7 +536,6 @@ void Session::helperDefend() {
     if (!me->isEnemy(u->getPlayer()) || !u->isDetected()) continue;
     enemies.push_back(u);
   }
-  if (enemies.empty()) return;
   std::map<std::pair<int, int>, int> engagedBySquare;
   const int s = squareSize();
   for (Unit u : me->getUnits()) {
@@ -488,6 +548,12 @@ void Session::helperDefend() {
     if (!hitsGround && !hitsAir) continue;  // medics, transports, casters stay put
     auto it = defendOrderedMs_.find(u->getID());
     if (it != defendOrderedMs_.end() && ctx_.nowMs - it->second < 3000) continue;
+    // Home: where it stood when Defend first found it idle. It only takes on
+    // enemies near home and walks back afterwards, so a string of small
+    // fights can't lead it across the map.
+    auto home = defendHome_.find(u->getID());
+    if (home == defendHome_.end()) home = defendHome_.emplace(u->getID(), u->getTilePosition()).first;
+    const Position homePos(home->second.x * 32 + 16, home->second.y * 32 + 16);
     bool friendNeedsHelp = false;
     for (Unit f : hurtFriends)
       if (f != u && u->getDistance(f) <= kHelpRange) {
@@ -500,6 +566,7 @@ void Session::helperDefend() {
       if (e->isFlying() ? !hitsAir : !hitsGround) continue;
       const int d = u->getDistance(e);
       if (d > (friendNeedsHelp ? kReach : kSeeRange)) continue;
+      if (e->getPosition().getApproxDistance(homePos) > kLeash) continue;
       // Prefer things that fight back over buildings and workers.
       const int score = d + (e->getType().isBuilding() ? 8 * 32 : 0) + (e->getType().isWorker() ? 4 * 32 : 0);
       if (score < bestD) {
@@ -507,7 +574,12 @@ void Session::helperDefend() {
         best = e;
       }
     }
-    if (!best) continue;
+    if (!best) {
+      // Nothing to fight near home: go back there if it has drifted.
+      if (u->getPosition().getApproxDistance(homePos) > 4 * 32 && u->move(homePos))
+        defendOrderedMs_[u->getID()] = ctx_.nowMs;
+      continue;
+    }
     // Attack-move, so it fights whatever is in the way too.
     if (u->attack(best->getPosition())) {
       defendOrderedMs_[u->getID()] = ctx_.nowMs;
@@ -516,6 +588,7 @@ void Session::helperDefend() {
     }
   }
   if (defendOrderedMs_.size() > 2000) defendOrderedMs_.clear();
+  if (defendHome_.size() > 2000) defendHome_.clear();
   for (const auto& e : engagedBySquare) {
     const std::string key = "defend" + std::to_string(e.first.first) + "," + std::to_string(e.first.second);
     if (attackCooldown_.allow(ctx_.nowMs, key))
@@ -540,7 +613,17 @@ void Session::openHelpersMenu(size_t at) {
     };
   };
   page.items.push_back({ctx_.t("HELPER_WORKERS") + ", " + onOff("workers"), toggle("workers", "HELPER_WORKERS", 0)});
-  page.items.push_back({ctx_.t("HELPER_PRODUCE") + ", " + onOff("produce"), toggle("produce", "HELPER_PRODUCE", 1)});
+  {
+    const int gas = std::max(0, std::min(3, ctx_.config.getInt("helper_gas", 3, 0, 3)));
+    page.items.push_back({ctx_.t("HELPER_GAS", {gas ? arg(gas) : ctx_.t("HELPER_GAS_NONE")}), [this, gas] {
+      const int next = gas == 0 ? 3 : gas - 1;
+      ctx_.config.setInt("helper_gas", next);
+      ctx_.saveConfig();
+      ctx_.say("HELPER_GAS_SET", {next ? arg(next) : ctx_.t("HELPER_GAS_NONE")});
+      openHelpersMenu(1);
+    }});
+  }
+  page.items.push_back({ctx_.t("HELPER_PRODUCE") + ", " + onOff("produce"), toggle("produce", "HELPER_PRODUCE", 2)});
   const std::string supply = ctx_.config.getString("helper_supply", "off");
   const char* supplyKey = supply == "build" ? "SUPPLY_MODE_BUILD" : supply == "warn" ? "SUPPLY_MODE_WARN" : "OFF";
   page.items.push_back({ctx_.t("HELPER_SUPPLY") + ", " + ctx_.t(supplyKey), [this, supply] {
@@ -549,7 +632,7 @@ void Session::openHelpersMenu(size_t at) {
     ctx_.saveConfig();
     ctx_.say("HELPER_SWITCHED", {ctx_.t("HELPER_SUPPLY"),
                                  ctx_.t(next == "build" ? "SUPPLY_MODE_BUILD" : next == "warn" ? "SUPPLY_MODE_WARN" : "OFF")});
-    openHelpersMenu(2);
+    openHelpersMenu(3);
   }});
   const int s = squareSize();
   page.items.push_back({rally_.isValid() ? ctx_.t("HELPER_RALLY_AT", {squareName(rally_.x / s, rally_.y / s)})
@@ -558,8 +641,8 @@ void Session::openHelpersMenu(size_t at) {
                           setRally(rally_.isValid() ? TilePositions::Invalid
                                    : (target_ && target_->exists()) ? target_->getTilePosition() : cursor_);
                         }});
-  page.items.push_back({ctx_.t("HELPER_BATTLES") + ", " + onOff("battles"), toggle("battles", "HELPER_BATTLES", 4)});
-  page.items.push_back({ctx_.t("HELPER_DEFEND") + ", " + onOff("defend"), toggle("defend", "HELPER_DEFEND", 5)});
+  page.items.push_back({ctx_.t("HELPER_BATTLES") + ", " + onOff("battles"), toggle("battles", "HELPER_BATTLES", 5)});
+  page.items.push_back({ctx_.t("HELPER_DEFEND") + ", " + onOff("defend"), toggle("defend", "HELPER_DEFEND", 6)});
   if (!keepTraining_.empty()) {
     page.items.push_back({ctx_.t("KEEP_TRAINING_STOP_ALL", {arg(static_cast<int>(keepTraining_.size()))}), [this] {
       keepTraining_.clear();

@@ -597,7 +597,7 @@ HELPERS=Helpers
 ON=on
 OFF=off
 HELPER_SWITCHED={0} {1}
-HELPER_WORKERS=Worker autopilot: idle workers go mining, gas gets 3 workers
+HELPER_WORKERS=Worker autopilot: idle workers go mining and gas buildings get workers
 HELPER_PRODUCE=Keep producing: lets buildings keep training a unit you choose
 HELPER_SUPPLY=Supply helper
 SUPPLY_MODE_WARN=warns early
@@ -629,7 +629,7 @@ BATTLE_LOSING=You're losing.
 BATTLE_EVEN=Evenly matched.
 BATTLE_UNSEEN=The enemy can't be seen.
 BATTLE_NOTHING=nothing
-HELPER_DEFEND=Defend: idle soldiers go after enemies that come close or attack their neighbours
+HELPER_DEFEND=Defend: idle soldiers go after enemies near where they stand, then return
 DEFENDING=Defending: {0} soldiers engaging at {1}
 
 # ---- practice (single player cheats)
@@ -642,3 +642,6 @@ CHEAT_REVEAL=Reveal the whole map
 CHEAT_DONE={0}: done
 CHEAT_NOGLUES=The computer can't share your cheats or use spells
 PRACTICE_NOTE=These are StarCraft's own single-player cheat codes; StarCraft says "Cheat enabled" on screen. Some, like fast building, can help the computer too unless you also switch on "The computer can't share your cheats". Each switches off again here.
+HELPER_GAS=Workers per gas building for the autopilot: {0}
+HELPER_GAS_SET=Workers per gas building: {0}
+HELPER_GAS_NONE=none, gas is left to you

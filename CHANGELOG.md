@@ -2,6 +2,17 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.25
+
+- **Worker autopilot no longer sends everyone to gas.** Workers carrying gas
+  home or inside the gas building weren't counted, so it kept adding more.
+  They're counted now (and so are workers just sent), extra ones go back to
+  minerals, and the Helpers menu sets how many per gas building: 3, 2, 1 or
+  none.
+- **Defend no longer wanders across the map.** Each soldier keeps a home
+  spot, only takes on enemies near it, and walks back after the fight. Any
+  order you give sets a new home spot.
+
 ## v0.1.0-alpha.24
 
 - **Practice page** in the game menu (single player): StarCraft's own cheat
