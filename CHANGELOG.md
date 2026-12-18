@@ -2,6 +2,16 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.16
+
+- **Font search under the CDs' own names.** The CD archives keep the fonts as
+  `files\\font\\font8.fnt` (and `setupdat\\font\\...`), not under the
+  `font\\font8.fnt` names the game asks for. BlindCraft now looks under all
+  three names, and also inside any data archives (`files\\StarDat.mpq` etc.)
+  stored on the CDs, and adds what it finds to `patch_rt.mpq` under the game's
+  names. `font.clu` is no longer treated as required; the real file is
+  `font.clh`.
+
 ## v0.1.0-alpha.15
 
 - **Missing fonts ("Data File Error ... font\\font.gid").** Reading

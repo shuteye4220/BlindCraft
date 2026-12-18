@@ -1304,11 +1304,17 @@ void Installer::logArchiveInventory(const std::string& scDir) {
 }
 
 namespace {
-// What StarCraft 1.16.1 loads from its archives before anything else
-// (gamedata.cpp/grid.cpp and font.cpp: "font\\%s.gid", "font\\%s.fnt" for
-// font8..font16x), with no language tag: StarCraft doesn't set one.
-const char* const kFontFiles[] = {"font\\font.gid", "font\\font.clu", "font\\font8.fnt",  "font\\font10.fnt",
-                                  "font\\font14.fnt", "font\\font16.fnt", "font\\font16x.fnt"};
+// Fonts StarCraft 1.16.1 loads from its archives right after opening them
+// (gamedata.cpp/grid.cpp: "font\%s.gid"; font.cpp: "font\%s.fnt" for
+// font8..font16x), without a language tag. The rest are added when found.
+const char* const kFontsRequired[] = {"font.gid", "font8.fnt", "font10.fnt", "font14.fnt", "font16.fnt", "font16x.fnt"};
+const char* const kFontsOptional[] = {"font12.fnt", "font32.fnt", "font50.fnt", "font.clh", "font.ccd"};
+// Where the CDs keep them: the game's own names, the installer's "files\"
+// copies, and the setup program's copies.
+const char* const kFontFolders[] = {"font\\", "files\\font\\", "setupdat\\font\\"};
+// Data archives that may be stored inside the CD archives.
+const char* const kInnerArchives[] = {"files\\StarDat.mpq", "files\\BrooDat.mpq", "files\\patch_rt.mpq",
+                                      "StarDat.mpq",        "BrooDat.mpq",        "patch_rt.mpq"};
 const char kFontArchive[] = "patch_rt.mpq";
 
 std::string localeList(const std::vector<unsigned>& l) {
@@ -1323,85 +1329,86 @@ std::string localeList(const std::vector<unsigned>& l) {
 }  // namespace
 
 // StarCraft stops with "Data File Error ... font\font.gid" when no archive
-// holds its fonts untagged. Look for them on the CD archives, including the
-// data archives stored inside them, and add what's missing to patch_rt.mpq.
+// holds its fonts untagged. Look for them on the CD archives, under the
+// names the CDs use, and in the data archives stored inside them, and add
+// what's missing to patch_rt.mpq under the names StarCraft asks for.
 void Installer::repairMissingFonts(const std::string& scDir) {
-  std::vector<std::string> missing;
+  std::vector<std::string> wanted;  // bare file names, e.g. "font8.fnt"
+  bool requiredMissing = false;
   {
     std::vector<std::unique_ptr<MpqArchive>> installed;
     for (const char* a : {"StarDat.mpq", "BrooDat.mpq", "patch_rt.mpq"}) {
       auto m = std::make_unique<MpqArchive>();
       if (m->open(joinPath(scDir, a))) installed.push_back(std::move(m));
     }
-    for (const char* f : kFontFiles) {
+    auto check = [&](const char* f, bool required) {
       bool neutral = false;
-      std::string where;
       for (const auto& m : installed) {
-        const auto l = m->locales(f);
-        if (!l.empty()) where += " " + localeList(l);
+        const auto l = m->locales(std::string("font\\") + f);
         if (std::find(l.begin(), l.end(), 0u) != l.end()) neutral = true;
       }
       if (!neutral) {
-        missing.push_back(f);
-        log(std::string("Fonts: ") + f + " missing untagged from the game archives" +
-            (where.empty() ? "" : "; tagged copies:" + where));
+        wanted.push_back(f);
+        if (required) {
+          requiredMissing = true;
+          log(std::string("Fonts: font\\") + f + " missing from the game archives");
+        }
       }
-    }
+    };
+    for (const char* f : kFontsRequired) check(f, true);
+    for (const char* f : kFontsOptional) check(f, false);
   }
-  if (missing.empty()) return;
+  if (!requiredMissing) return;
 
-  // Sources: the CD archives themselves, and every data archive they hold.
   const std::string temp = joinPath(scDir, "bc-fonts.tmp");
   std::error_code ec;
   fs::create_directories(pathFromUtf8(temp), ec);
   std::vector<std::pair<std::string, std::string>> add;
   auto tryArchive = [&](const MpqArchive& m, const std::string& label) {
-    for (auto it = missing.begin(); it != missing.end();) {
-      const auto l = m.locales(*it);
-      if (l.empty()) {
-        ++it;
-        continue;
+    for (auto it = wanted.begin(); it != wanted.end();) {
+      bool taken = false;
+      for (const char* folder : kFontFolders) {
+        const std::string name = std::string(folder) + *it;
+        const auto l = m.locales(name);
+        if (l.empty()) continue;
+        const unsigned pick = std::find(l.begin(), l.end(), 0u) != l.end()       ? 0u
+                              : std::find(l.begin(), l.end(), 0x409u) != l.end() ? 0x409u
+                                                                                 : l.front();
+        const std::string out = joinPath(temp, std::to_string(add.size()) + ".bin");
+        if (m.extractLocale(name, pick, out)) {
+          log("Fonts: font\\" + *it + " from " + label + " (" + name + ", tags " + localeList(l) + ", " +
+              std::to_string(m.size(name)) + " bytes)");
+          add.push_back({out, "font\\" + *it});
+          taken = true;
+          break;
+        }
       }
-      const unsigned pick = std::find(l.begin(), l.end(), 0u) != l.end()       ? 0u
-                            : std::find(l.begin(), l.end(), 0x409u) != l.end() ? 0x409u
-                                                                               : l.front();
-      const std::string out = joinPath(temp, std::to_string(add.size()) + ".bin");
-      if (m.extractLocale(*it, pick, out)) {
-        log("Fonts: " + *it + " found in " + label + " (tags " + localeList(l) + ")");
-        add.push_back({out, *it});
-        it = missing.erase(it);
-      } else {
-        ++it;
-      }
+      it = taken ? wanted.erase(it) : it + 1;
     }
   };
-  // Copies stored under a language tag in the installed archives first.
-  for (const char* a : {"patch_rt.mpq", "BrooDat.mpq", "StarDat.mpq"}) {
-    if (missing.empty()) break;
+  for (const char* a : {"patch_rt.mpq", "BrooDat.mpq", "StarDat.mpq"}) {  // tagged copies
     MpqArchive m;
-    if (m.open(joinPath(scDir, a))) tryArchive(m, a);
+    if (!wanted.empty() && m.open(joinPath(scDir, a))) tryArchive(m, a);
   }
   for (const char* cd : {"BroodWar.mpq", "StarCraft.mpq"}) {
-    if (missing.empty()) break;
     MpqArchive m;
-    if (!m.open(joinPath(scDir, cd))) continue;
+    if (wanted.empty() || !m.open(joinPath(scDir, cd))) continue;
     tryArchive(m, cd);
-    std::string named;
-    for (const auto& n : m.list({})) {
-      named += " " + n + "(" + std::to_string(m.size(n)) + ")";
-      if (missing.empty() || toLower(n).size() < 4 || toLower(n).compare(toLower(n).size() - 4, 4, ".mpq") != 0) continue;
+    for (const char* innerName : kInnerArchives) {
+      if (wanted.empty()) break;
+      if (!m.has(innerName)) continue;
+      log(std::string("Fonts: ") + cd + " holds " + innerName + " (" + std::to_string(m.size(innerName)) + " bytes)");
       const std::string inner = joinPath(temp, "inner.mpq");
-      if (!m.extract(n, inner, nullptr)) continue;
+      if (!m.extract(innerName, inner, nullptr)) continue;
       MpqArchive sub;
       if (sub.open(inner)) {
-        tryArchive(sub, std::string(cd) + " > " + n);
+        tryArchive(sub, std::string(cd) + " > " + innerName);
         sub.close();
       }
       DeleteFileW(widen(inner).c_str());
     }
-    log(std::string("Fonts: ") + cd + " named files:" + named);
   }
-  for (const auto& f : missing) log("Fonts: " + f + " not found on either CD");
+  for (const auto& f : wanted) log("Fonts: font\\" + f + " not found on either CD");
 
   if (!add.empty()) {
     const std::string archive = joinPath(scDir, kFontArchive);
@@ -1410,13 +1417,14 @@ void Installer::repairMissingFonts(const std::string& scDir) {
     SetFileAttributesW(widen(archive).c_str(), FILE_ATTRIBUTE_NORMAL);
     std::string error;
     if (addFilesToArchive(archive, add, error)) {
-      log("Fonts: added " + std::to_string(add.size()) + " files to " + kFontArchive + " (original kept as " + backup + ")");
+      log("Fonts: added " + std::to_string(add.size()) + " files to " + kFontArchive + " (original kept as " +
+          backup + ")");
       ctx_.say("FONTS_ADDED", {arg(static_cast<int>(add.size()))});
     } else {
       log("Fonts: " + error);
     }
   }
-  for (const auto& [path, name] : add) DeleteFileW(widen(path).c_str());
+  for (const auto& entry : add) DeleteFileW(widen(entry.first).c_str());
   fs::remove_all(pathFromUtf8(temp), ec);
 }
 
