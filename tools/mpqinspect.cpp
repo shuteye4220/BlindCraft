@@ -7,6 +7,7 @@
 #include <StormLib.h>
 
 #include <algorithm>
+#include <map>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -53,6 +54,36 @@ int main(int argc, char** argv) {
         std::printf("\n");
       }
     }
+    SFileCloseArchive(mpq);
+    return 0;
+  }
+  if (argc >= 3 && std::string(argv[2]) == "-d") {
+    // Locales, and the 24-byte headers of entries that aren't plain files.
+    SFILE_FIND_DATA d;
+    HANDLE h = SFileFindFirstFile(mpq, "*", &d, nullptr);
+    std::map<unsigned, int> locales;
+    for (bool ok = h != nullptr; ok; ok = SFileFindNextFile(h, &d)) {
+      ++locales[d.lcLocale];
+      const auto head = readAll(mpq, d.cFileName, 24);
+      if (head.size() == 24 && head[0] == 0x18 && head[3] == 0) {
+        auto u32 = [&](int o) { return head[o] | head[o + 1] << 8 | head[o + 2] << 16 | static_cast<unsigned>(head[o + 3]) << 24; };
+        std::printf("type0 %s locale %04x size %u: crc %08x a %u b %u c %08x d %08x\n", d.cFileName, d.lcLocale, d.dwFileSize,
+                    u32(4), u32(8), u32(12), u32(16), u32(20));
+      }
+    }
+    if (h) SFileFindClose(h);
+    for (auto [l, n] : locales) std::printf("locale %04x: %d files\n", l, n);
+    for (unsigned lc : {0u, 0x409u, 0x407u, 0x40cu, 0x410u, 0x40au, 0x416u, 0x411u, 0x412u}) {
+      SFileSetLocale(lc);
+      for (const char* n : {"files\\battle.snp", "files\\BATTLE.snp", "files\\StarCraft.exe", "files\\STORM.DLL"}) {
+        HANDLE f = nullptr;
+        if (SFileOpenFileEx(mpq, n, 0, &f)) {
+          std::printf("locale %04x has %s (%u bytes)\n", lc, n, SFileGetFileSize(f, nullptr));
+          SFileCloseFile(f);
+        }
+      }
+    }
+    SFileSetLocale(0);
     SFileCloseArchive(mpq);
     return 0;
   }

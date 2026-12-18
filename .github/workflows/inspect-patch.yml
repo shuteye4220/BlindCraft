@@ -26,6 +26,8 @@ jobs:
           sha256sum *.exe || true
       - name: Inspect
         run: |
-          ./mpqinspect BW-1161.exe -h 'files\battle.snp' 'files\BATTLE.snp' 'files\standard.snp' 'files\StarCraft.exe' 'files\storm.dll' 'files\local.dll' 'files\smackw32.dll' 'files\vct32150.dll' 'files\StarEdit.exe' 'files\License.html' 'files\SCUpdate.hlp' 'files\mvoice.vxp' 'files\Patch_rt.mpq' 'files\BrooDat.mpq' 'files\StarDat.mpq' 'prepatch.lst' 'bnupdate.exe'
-          echo "---- SC patch for comparison"
-          ./mpqinspect SC-1161.exe -h 'files\battle.snp' 'files\StarCraft.exe'
+          ./mpqinspect BW-1161.exe -d
+          ./mpqinspect BW-1161.exe -x x || true
+          mkdir -p x && ./mpqinspect BW-1161.exe -x x
+          echo "---- bnupdate strings"
+          strings -n 5 x/File00000220.exe | grep -i -E '%s|%d|%u|%x|archive|checksum|crc|version|patch|file' | sort -u | head -150
