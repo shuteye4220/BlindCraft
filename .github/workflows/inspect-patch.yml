@@ -29,8 +29,12 @@ jobs:
           sudo apt-get install -y -qq radare2 >/dev/null 2>&1 || true
           mkdir -p x && ./mpqinspect BW-1161.exe -x x
           tail -c +25 x/File00000345.xxx > sc.exe
-          for f in fcn.00480a40 fcn.004818c0 fcn.00485980; do
+          for f in fcn.004818c0 fcn.004816b0 fcn.0042ae90 fcn.0044e550 fcn.0040c7b0 fcn.0040c7bd fcn.0040c7df fcn.00485980; do
             echo "==== $f"
-            r2 -q -c "aaa; afi @ $f~size,callrefs" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | head -5
-            r2 -q -c "aaa; pdf @ $f" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-150 | head -150
+            r2 -q -e asm.bytes=false -e asm.comments=false -e asm.lines=false -e asm.flags=false -c "aaa; pdf @ $f" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -v '^;\|int3' | cut -c1-100
+          done
+          echo "==== callees of fcn.00485980"
+          for f in $(r2 -q -c "aaa; pdf @ fcn.00485980" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -o 'call fcn\.[0-9a-f]*' | awk '{print $2}' | sort -u); do
+            echo "==== $f"
+            r2 -q -e asm.bytes=false -e asm.comments=false -e asm.lines=false -e asm.flags=false -c "aaa; pdf @ $f" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -v '^;\|int3' | cut -c1-100 | head -150
           done
