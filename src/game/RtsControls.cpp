@@ -238,9 +238,7 @@ void Session::cycleTarget(int dir, bool usefulOnly) {
   target_ = units[i];
   cursor_ = target_->getTilePosition();
   ctx_.audio.objectHere(d_.kindOf(target_), panOf(cursor_));
-  std::string text = d_.unitLine(target_, false);
-  if (d_.kindOf(target_) == ObjectKind::Enemy) text = ctx_.t("ENEMY_PREFIX", {text});
-  ctx_.sayText(text);
+  ctx_.sayText(d_.unitLine(target_, false));
 }
 
 void Session::clearTarget() {
@@ -252,9 +250,7 @@ void Session::clearTarget() {
 // Ctrl on its own: everything about the target, or the whole square.
 void Session::examine() {
   if (target_ && target_->exists() && target_->isVisible()) {
-    std::string text = d_.unitLine(target_, true);
-    if (d_.kindOf(target_) == ObjectKind::Enemy) text = ctx_.t("ENEMY_PREFIX", {text});
-    ctx_.sayText(text);
+    ctx_.sayText(d_.unitLine(target_, true));
     return;
   }
   if (zoom_) describeCursor(true);
@@ -309,7 +305,11 @@ void Session::controlOne(int dir, const std::string& key, const UnitPred& pred, 
     if (local && std::find(inSquare.begin(), inSquare.end(), u) == inSquare.end()) continue;
     list.push_back(u);
   }
-  std::sort(list.begin(), list.end(), [](Unit a, Unit b) { return a->getID() < b->getID(); });
+  // In number order within each type: Zealot 1, Zealot 2, ...
+  std::sort(list.begin(), list.end(), [this](Unit a, Unit b) {
+    if (a->getType() != b->getType()) return a->getType().getID() < b->getType().getID();
+    return unitNumber(a) < unitNumber(b);
+  });
   if (list.empty()) {
     ctx_.audio.error();
     ctx_.say(local ? "NONE_HERE" : "NONE_AT_ALL", {what});
@@ -334,8 +334,7 @@ void Session::controlOne(int dir, const std::string& key, const UnitPred& pred, 
   voiceWhat(u);
   const TilePosition p = u->getTilePosition();
   const int s = squareSize();
-  std::string text = d_.name(u->getType()) + " " + arg(static_cast<int>(controlIndex_ + 1)) + " " +
-                     ctx_.t("OF") + " " + arg(static_cast<int>(list.size()));
+  std::string text = unitName(u);
   const std::string st = d_.status(u);
   if (!st.empty()) text += ", " + st;
   if (!local) text += ", " + squareName(p.x / s, p.y / s);
@@ -609,6 +608,10 @@ bool Session::rtsKey(const KeyEvent& k) {
     if (alt) controlOne(dir, "W!", [producer](Unit u) { return producer(u) && u->isIdle(); }, false, tBuildings);
     else if (ctrl) controlOne(dir, "W*", building, false, tBuildings);
     else controlOne(dir, "W", producer, false, tBuildings);
+    return true;
+  }
+  if (vk == 'E' && ctrl && shift && !alt) {
+    workerReport();
     return true;
   }
   if (vk == 'E' || vk == VK_OEM_7) {  // E, and ' for idle workers

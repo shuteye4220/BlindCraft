@@ -144,6 +144,7 @@ add_executable(BlindCraft
   src/game/Helpers.cpp
   src/game/MapInfo.cpp
   src/game/RtsControls.cpp
+  src/game/Tracking.cpp
   src/game/UnitVoices.cpp
   src/game/Context.cpp
   src/game/Describe.cpp

@@ -56,14 +56,17 @@ void Session::onEvent(const Event& e) {
       break;
     }
     case EventType::UnitMorph: {
-      // Zerg units hatch by morphing out of an egg rather than completing.
+      // Zerg units hatch by morphing out of an egg rather than completing,
+      // and Drones become buildings by morphing.
       Unit u = e.getUnit();
       if (u && u->getPlayer() == me && u->isCompleted()) unitReady(u);
+      else if (u && u->getPlayer() == me && u->getType().isBuilding() && !buildStarted(u))
+        batcher_.add(ctx_.nowMs, "started", d_.name(u->getType()));
       break;
     }
     case EventType::UnitCreate: {
       Unit u = e.getUnit();
-      if (u && u->getPlayer() == me && u->getType().isBuilding() && !u->isCompleted())
+      if (u && u->getPlayer() == me && u->getType().isBuilding() && !u->isCompleted() && !buildStarted(u))
         batcher_.add(ctx_.nowMs, "started", d_.name(u->getType()));
       break;
     }
@@ -141,6 +144,8 @@ void Session::flushBatches() {
 
 void Session::tick() {
   pruneSelection();
+  assignNumbers();
+  checkBuildJobs();
   runHelpers();
   // Battle summaries replace the separate "under attack" alerts.
   if (!helperOn("battles")) checkUnderAttack();

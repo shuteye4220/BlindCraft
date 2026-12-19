@@ -117,6 +117,10 @@ std::string Describer::status(Unit u) const {
 std::string Describer::unitLine(Unit u, bool withPlace) const {
   std::string s = name(u->getType());
   Player p = u->getPlayer();
+  if (p && p == Broodwar->self() && numberOf) {
+    const int n = numberOf(u);
+    if (n > 0) s += " " + std::to_string(n);
+  }
   if (p && p->isEnemy(Broodwar->self())) s = ctx_.t("ENEMY_PREFIX", {s});
   else if (p && p->isAlly(Broodwar->self()) && p != Broodwar->self()) s = ctx_.t("ALLY_PREFIX", {s});
   const std::string rest = unitDetails(u, withPlace);

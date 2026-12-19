@@ -2,6 +2,22 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.29
+
+- **Unit numbers, like SoundRTS.** Every unit keeps a number for its type
+  ("Zealot 3"); a new unit takes the lowest free number. Choosing units one
+  by one goes in number order and says the number instead of "3 of 10".
+- **Build orders are followed through**: who is heading where, when the
+  building starts ("Pylon started at c4 by Probe 12"), and when a worker
+  gives up and why.
+- **Worker autopilot fixes**: builders that finished or gave up far from
+  home are brought back to work (before, any idle worker more than 20 tiles
+  from a base was left alone); gas workers are counted for the gas building
+  they actually work.
+- **Worker report** (Ctrl+Shift+E): how many mine minerals and gas, then
+  each other worker with what it's doing and where.
+- Tab targets no longer say "enemy" twice.
+
 ## v0.1.0-alpha.28
 
 - **One unit type at a time.** Ctrl+Shift with R to P steps through the unit

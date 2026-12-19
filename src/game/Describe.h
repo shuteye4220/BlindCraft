@@ -4,6 +4,7 @@
 
 #include <BWAPI.h>
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -14,6 +15,8 @@ namespace bc {
 
 class Describer {
  public:
+  // Set by the session: a unit\'s fixed number ("Zealot 3"), 0 if none.
+  std::function<int(BWAPI::Unit)> numberOf;
   explicit Describer(Context& ctx) : ctx_(ctx) {}
 
   std::string name(BWAPI::UnitType t) const;

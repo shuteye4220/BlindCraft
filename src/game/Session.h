@@ -100,6 +100,32 @@ class Session {
   void cycleLanguage();
   void writeMissingTranslations();
 
+  // ---- unit numbers and build orders (Tracking.cpp)
+  // Each of your units keeps a number for its type, like SoundRTS's
+  // "zealot1": the lowest free one when it appears, so a new Zealot takes
+  // the number of one that died.
+  static int numberFamily(BWAPI::UnitType t);
+  void assignNumbers();
+  int unitNumber(BWAPI::Unit u);
+  std::string unitName(BWAPI::Unit u);
+  std::map<int, int> unitNum_, unitFamily_;   // unit id -> number, number family
+  std::map<int, std::set<int>> usedNums_;     // family -> numbers in use
+  // Build orders followed until the building starts or the worker gives up.
+  struct BuildJob {
+    int worker = 0;
+    BWAPI::UnitType type;
+    BWAPI::TilePosition spot;
+    uint64_t sinceMs = 0;
+    std::string who;  // "Probe 12", as it was when ordered
+  };
+  std::vector<BuildJob> buildJobs_;
+  void trackBuild(BWAPI::Unit worker, BWAPI::UnitType type, BWAPI::TilePosition spot);
+  bool buildStarted(BWAPI::Unit building);  // true if it answered a tracked order
+  void checkBuildJobs();
+  bool hasBuildJob(int workerId) const;
+  void workerReport();
+  std::map<int, int> gasHome_;  // worker id -> the refinery it works
+
   // ---- optional helpers (Helpers.cpp), all off unless switched on
   bool helperOn(const char* name) const;
   void runHelpers();

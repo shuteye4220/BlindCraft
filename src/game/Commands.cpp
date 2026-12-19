@@ -406,13 +406,15 @@ void Session::placeBuilding(Unit worker, UnitType type) {
     return;
   }
   noteManual({worker}, false);
+  trackBuild(worker, type, spot);
   const Bearing b = bearing(cursor_.x, cursor_.y, spot.x + type.tileWidth() / 2,
                             spot.y + type.tileHeight() / 2, 1);
   const std::string offset = b.dir == Compass::Here
                                  ? ctx_.t("AT_CURSOR")
                                  : ctx_.t("FROM_CURSOR", {arg(b.distance), ctx_.t(compassKey(b.dir))});
   voiceYes();
-  ctx_.say("BUILD_ORDERED", {d_.name(worker->getType()), d_.name(type), offset});
+  ctx_.say("BUILD_ORDERED", {unitName(worker), d_.name(type), offset,
+                             squareName(spot.x / squareSize(), spot.y / squareSize())});
 }
 
 void Session::openBuildMenu() {

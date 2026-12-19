@@ -13,6 +13,7 @@ using namespace BWAPI;
 namespace bc {
 
 Session::Session(Context& ctx) : ctx_(ctx), d_(ctx), menus_(ctx) {
+  d_.numberOf = [this](Unit u) { return unitNumber(u); };
   rts_ = ctx_.config.getString("controls", "soundrts") != "classic";
   ctx_.keys.setRtsControls(rts_);
 }
@@ -30,6 +31,7 @@ void Session::setRtsControls(bool on) {
 }
 
 void Session::onStart() {
+  assignNumbers();
   // Without this flag BWAPI blocks the player's own mouse and keyboard.
   Broodwar->enableFlag(Flag::UserInput);
   mapW_ = Broodwar->mapWidth();

@@ -59,9 +59,15 @@ screen readers use Ctrl to stop speech.
 
 ### Choosing who you command
 
+Every unit of yours has a number for its type, like SoundRTS's "zealot1":
+Zealot 1, Zealot 2... A unit keeps its number all game, and a new unit takes
+the lowest free number, so if Zealot 2 dies the next Zealot becomes Zealot 2.
+Siege Tanks keep theirs in both modes; a unit that morphs (Hydralisk into
+Lurker, Drone into a building) gets a number of its new type.
+
 "One by one" keys pick a single unit and step to the next each press
-(Shift goes back); they say the unit, what it's doing and, when it's not on
-your square, which square it's on.
+(Shift goes back), in number order; they say the unit and its number, what
+it's doing and, when it's not on your square, which square it's on.
 
 | Key | What it does |
 |---|---|
@@ -73,6 +79,7 @@ your square, which square it's on.
 | E | Workers, one by one |
 | Alt+E or ' (apostrophe) | Idle workers, one by one |
 | Ctrl+E / Ctrl+Alt+E | All workers / all idle workers at once |
+| Ctrl+Shift+E | Worker report: how many mine minerals and gas, then each other worker by number with what it's doing and where |
 | R T Y U I O P | One soldier of a kind, one by one (table below) |
 | Ctrl+R ... Ctrl+P | All soldiers of that kind, anywhere |
 | Ctrl+Shift+R ... Ctrl+Shift+P | One unit type of that kind at a time, anywhere: Ctrl+Shift+I gives all your Wraiths, again all your Valkyries, again the whole kind |
@@ -121,7 +128,10 @@ transport or detector, spellcaster, large, ranged).
 
 Building: command a worker (E), go to a square, press A until "Build Pylon"
 and press Enter. BlindCraft finds room near the target or the square's
-centre.
+centre, and follows the order through: "Probe 12 heading to build a Pylon
+4 tiles north, square c4", then "Pylon started at c4 by Probe 12", or, if
+the worker gives up, "Probe 12 gave up on the Pylon at c4: not enough
+minerals" (or the spot is blocked).
 
 ### Building: power, creep and room
 

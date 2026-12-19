@@ -64,8 +64,12 @@ void Session::runHelpers() {
 void Session::noteManual(const std::vector<Unit>& units, bool manual) {
   for (Unit u : units) {
     if (!u) continue;
-    // Any order of yours gives a soldier a new home spot for Defend.
+    // Any order of yours gives a soldier a new home spot for Defend, and
+    // replaces a builder's tracked build order (placeBuilding tracks the new one).
     defendHome_.erase(u->getID());
+    buildJobs_.erase(std::remove_if(buildJobs_.begin(), buildJobs_.end(),
+                                    [&](const BuildJob& j) { return j.worker == u->getID(); }),
+                     buildJobs_.end());
     if (!u->getType().isWorker()) continue;
     gasSent_.erase(u->getID());
     if (manual) manual_.insert(u->getID());
@@ -108,9 +112,12 @@ void Session::helperWorkers() {
   }
   int sent = 0;
   for (Unit w : workers) {
-    if (!w->isIdle() || manual_.count(w->getID())) continue;
+    // Workers you sent somewhere yourself (scouts included) are left alone;
+    // any other idle worker goes back to work, however far away it is
+    // (a builder that finished, or gave up, far from home).
+    if (!w->isIdle() || manual_.count(w->getID()) || hasBuildJob(w->getID())) continue;
     const auto nd = nearestDepot(w);
-    if (!nd.first || nd.second > 20 * 32) continue;  // a scout far from home stays put
+    if (!nd.first) continue;
     if (w->isCarryingMinerals() || w->isCarryingGas()) {
       w->returnCargo();
       continue;
@@ -154,16 +161,29 @@ void Session::helperWorkers() {
     }
     return best;
   };
+  // Each gas worker counts for the refinery it last worked (remembered while
+  // it carries gas home and its target is the depot), else the nearest.
   std::map<Unit, int> onGas;
   std::set<int> counted;
   for (Unit w : workers) {
     if (w->isGatheringGas() || w->isCarryingGas()) {
       Unit target = w->getTarget() ? w->getTarget() : w->getOrderTarget();
-      Unit r = target && target->getType().isRefinery() ? target : nearestRefinery(w);
+      Unit r = nullptr;
+      if (target && target->getType().isRefinery()) {
+        r = target;
+        gasHome_[w->getID()] = r->getID();
+      } else if (gasHome_.count(w->getID())) {
+        r = Broodwar->getUnit(gasHome_[w->getID()]);
+        if (r && (!r->exists() || r->getPlayer() != me)) r = nullptr;
+      }
+      if (!r) r = nearestRefinery(w);
       if (r) ++onGas[r];
       counted.insert(w->getID());
+    } else {
+      gasHome_.erase(w->getID());
     }
   }
+  if (gasHome_.size() > 1000) gasHome_.clear();
   for (auto it = gasSent_.begin(); it != gasSent_.end();) {
     Unit w = Broodwar->getUnit(it->first);
     if (!w || !w->exists() || ctx_.nowMs - it->second.second > 15000 || counted.count(it->first)) {
@@ -194,8 +214,9 @@ void Session::helperWorkers() {
   for (Unit r : refineries) {
     if (onGas[r] <= perRefinery) continue;
     for (Unit w : workers) {
-      if (!w->isGatheringGas() || w->isCarryingGas() || manual_.count(w->getID()) || nearestRefinery(w) != r ||
-          !w->isVisible())
+      const auto home = gasHome_.find(w->getID());
+      const bool worksHere = home != gasHome_.end() ? home->second == r->getID() : nearestRefinery(w) == r;
+      if (!w->isGatheringGas() || w->isCarryingGas() || manual_.count(w->getID()) || !worksHere || !w->isVisible())
         continue;
       Unit m = nullptr;
       int bestD = INT_MAX;
@@ -348,6 +369,7 @@ void Session::helperSupply() {
     return;
   }
   if (worker->build(provider, spot)) {
+    trackBuild(worker, provider, spot);
     lastSupplyBuildMs_ = ctx_.nowMs;
     const int s = squareSize();
     ctx_.announce("AUTO_SUPPLY_AT", {d_.name(provider), squareName(spot.x / s, spot.y / s)});
