@@ -146,6 +146,44 @@ bool isStarCraftRunning() {
   return found;
 }
 
+namespace {
+
+// StarCraft keeps one "disc" archive open, StarCraft.mpq or BroodWar.mpq, and
+// picks it by looking for a screen layout inside: rez\glucmpgn.bin for the
+// original campaigns, rez\gluexpcmpgn.bin for Brood War's. BWAPI's hook on
+// SFileOpenFileEx searches every open archive instead of the one StarCraft
+// asks about, and patch_rt.mpq holds both layouts, so the check always
+// passes: StarCraft stays on BroodWar.mpq, doesn't find the original
+// missions and drops back to the campaign screen without a word.
+// Each disc's intro film is in that disc's archive only, so StarCraft is
+// pointed at those names instead. They are used for nothing but this check.
+bool fixDiscCheck(HANDLE process) {
+  struct Marker {
+    uint32_t address;  // in StarCraft.exe 1.16.1, which has no relocations
+    char before[20], after[20];
+  };
+  static const Marker kMarkers[] = {
+      {0x004FFECC, "rez\\glucmpgn.bin", "smk\\starintr.smk"},
+      {0x004FFEE0, "rez\\gluexpcmpgn.bin", "smk\\starXintr.smk"},
+  };
+  for (const Marker& m : kMarkers) {
+    void* at = reinterpret_cast<void*>(static_cast<uintptr_t>(m.address));
+    char now[sizeof(m.before)] = {};
+    SIZE_T n = 0;
+    if (!ReadProcessMemory(process, at, now, sizeof(now), &n) || n != sizeof(now) ||
+        std::memcmp(now, m.before, sizeof(now)) != 0)
+      return false;  // not the program file we know: leave it alone
+    DWORD old = 0;
+    if (!VirtualProtectEx(process, at, sizeof(now), PAGE_READWRITE, &old)) return false;
+    const bool ok = WriteProcessMemory(process, at, m.after, sizeof(m.after), &n) && n == sizeof(m.after);
+    VirtualProtectEx(process, at, sizeof(now), old, &old);
+    if (!ok) return false;
+  }
+  return true;
+}
+
+}  // namespace
+
 LaunchResult launchWithBwapi(const std::string& scDir, const std::function<void(DWORD pid)>& whileLoading) {
   LaunchResult r;
   const std::string exePath = joinPath(scDir, "StarCraft.exe");
@@ -234,6 +272,7 @@ LaunchResult launchWithBwapi(const std::string& scDir, const std::function<void(
     return fail("ERR_BWAPI_LOAD_FAILED");
   }
 
+  r.discCheckFixed = fixDiscCheck(pi.hProcess);
   ResumeThread(pi.hThread);
   CloseHandle(pi.hThread);
   r.process = pi.hProcess;
