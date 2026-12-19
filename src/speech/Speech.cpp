@@ -195,9 +195,25 @@ class TolkBackend : public SpeechBackend {
 };
 
 // ---------------------------------------------------------------- ZDSR
+// ZDSRAPI.dll comes with the screen reader, so it is loaded from where ZDSR is
+// installed. A copy next to BlindCraft.exe wins, for a portable ZDSR.
+HMODULE loadZdsrApi() {
+  if (HMODULE m = loadLocalLibrary("ZDSRAPI.dll")) return m;
+  wchar_t dir[MAX_PATH * 2] = {};
+  DWORD size = sizeof(dir);
+  // BlindCraft is 32-bit, so this reads the WOW6432Node key ZDSR writes.
+  if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\zhiduo\\zdsr", L"path", RRF_RT_REG_SZ, nullptr, dir, &size) !=
+      ERROR_SUCCESS)
+    return nullptr;
+  const std::string file = joinPath(narrow(dir), "ZDSRAPI.dll");
+  if (!fileExists(file)) return nullptr;
+  return LoadLibraryExW(widen(file).c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+}
+
 class ZdsrBackend : public SpeechBackend {
   using InitFn = int(WINAPI*)(int, const wchar_t*, BOOL);
   using SpeakFn = int(WINAPI*)(const wchar_t*, BOOL);
+  using StateFn = int(WINAPI*)();
   using StopFn = void(WINAPI*)();
 
  public:
@@ -205,17 +221,33 @@ class ZdsrBackend : public SpeechBackend {
   const char* label() const override { return "ZDSR"; }
   bool init() override {
     if (!dll_) {
-      dll_ = loadLocalLibrary("ZDSRAPI.dll");
-      auto initFn = proc<InitFn>(dll_, "InitTTS");
+      dll_ = loadZdsrApi();
+      init_ = proc<InitFn>(dll_, "InitTTS");
       speak_ = proc<SpeakFn>(dll_, "Speak");
+      state_ = proc<StateFn>(dll_, "GetSpeakState");
       stop_ = proc<StopFn>(dll_, "StopSpeak");
-      // Channel 0 = the screen reader's own voice; key presses interrupt.
-      if (initFn && speak_) ok_ = initFn(0, L"default", TRUE) == 0;
+    }
+    // InitTTS only succeeds while ZDSR is running, so it is tried again each
+    // time BlindCraft looks for a screen reader.
+    // Channel 0 = the screen reader's own voice; key presses interrupt.
+    if (!ok_ && init_ && speak_) {
+      code_ = init_(0, L"default", TRUE);
+      ok_ = code_ == 0;
     }
     return present();
   }
-  // InitTTS only succeeds while ZDSR is running.
-  bool present() override { return ok_; }
+  bool present() override {
+    if (!ok_) return false;
+    // 3 = speaking, 4 = silent; anything else means ZDSR can't speak.
+    const int state = state_ ? state_() : 4;
+    return state == 3 || state == 4;
+  }
+  std::string status() override {
+    if (!dll_) return "not installed (no ZDSRAPI.dll)";
+    if (!init_ || !speak_) return "ZDSRAPI.dll lacks the expected functions";
+    if (ok_) return present() ? "running" : "not running any more";
+    return "not running, code " + std::to_string(code_);
+  }
   void speak(const std::string& t, bool interrupt) override {
     if (ok_) speak_(widen(t).c_str(), interrupt ? TRUE : FALSE);
   }
@@ -226,7 +258,10 @@ class ZdsrBackend : public SpeechBackend {
  private:
   HMODULE dll_ = nullptr;
   bool ok_ = false;
+  int code_ = 0;
+  InitFn init_ = nullptr;
   SpeakFn speak_ = nullptr;
+  StateFn state_ = nullptr;
   StopFn stop_ = nullptr;
 };
 

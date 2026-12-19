@@ -1529,6 +1529,12 @@ bool Installer::ensureKeyFiles(const std::string& scDir) {
       ", font.clh " + (clhOk ? "valid" : haveClh ? "not valid" : "missing") + ", Brood War marker " +
       (ccdOk ? "valid" : haveCcd ? "not valid" : "missing"));
   if (gidOk && clhOk && ccdOk) return true;
+  // Some copies of the game keep other key files that StarCraft accepts all
+  // the same. Where it has run as Brood War there is nothing to ask about.
+  if (toLower(ctx_.config.getString("brood_war_works", "")) == toLower(scDir)) {
+    log("CD key files: StarCraft has run as Brood War from this folder, so they are left alone");
+    return true;
+  }
 
   std::string cdKey;
   for (;;) {

@@ -16,6 +16,7 @@ struct LaunchResult {
   std::string errorDetail;  // Win32 text, path, etc. (not translated)
   HANDLE process = nullptr; // on success: the StarCraft we started (caller closes)
   DWORD pid = 0;
+  bool discCheckFixed = false;  // the original campaigns can find their missions
 };
 
 // Folder holding StarCraft.exe: the configured path if it is valid, else

@@ -22,6 +22,20 @@ bool isModifier(DWORD vk) {
 }
 
 bool down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+
+// Without frames for this long, StarCraft isn't showing the screen any more.
+constexpr uint64_t kScreenGoneMs = 700;
+
+bool screenKey(DWORD vk, StarCraftKeys keys) {
+  switch (vk) {
+    case VK_TAB: case VK_F1: case VK_F2:
+      return keys != StarCraftKeys::None;
+    case VK_UP: case VK_DOWN: case VK_HOME: case VK_END: case VK_RETURN: case VK_SPACE:
+      return keys == StarCraftKeys::Buttons;
+    default:
+      return false;
+  }
+}
 }  // namespace
 
 bool KeyboardHook::start() {
@@ -130,6 +144,19 @@ bool KeyboardHook::handle(WPARAM msg, const KBDLLHOOKSTRUCT& k) {
     push(e);
     swallowedDown_[vk] = true;
     return true;
+  }
+  // One of StarCraft's own screens is being read, at its menus or over a match.
+  const StarCraftKeys screen = GetTickCount64() - starCraftKeysMs_.load() < kScreenGoneMs && !chat_.load()
+                                   ? starCraftKeys_.load()
+                                   : StarCraftKeys::None;
+  if (screen != StarCraftKeys::None && !alt) {
+    if (screenKey(vk, screen)) {
+      push(e);
+      swallowedDown_[vk] = true;
+      return true;
+    }
+    // Over a match everything else goes to the box, not to the units.
+    if (inGame_.load()) return false;
   }
   if (!inGame_.load()) {
     // At StarCraft's menus only F9 (open BlindCraft's game setup) is ours.

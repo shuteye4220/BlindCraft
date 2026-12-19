@@ -25,6 +25,7 @@
 #include <string>
 
 #include "game/Context.h"
+#include "game/MenuReader.h"
 #include "game/Session.h"
 #include "platform/KeyWindow.h"
 #include "platform/Launcher.h"
@@ -221,6 +222,8 @@ int run(int argc, char** argv) {
   ctx.scDir = scDir;
   ctx.log = [](const std::string& line) { appendToLog(exeDir(), line); };
   GameSetup setup(ctx, scDir);
+  MenuReader screens(ctx);
+  GameChoice chosen = setup.lastChoice();  // what StarCraft was last told to start
   HANDLE ownProcess = nullptr;
 
   auto launch = [&]() -> bool {
@@ -248,6 +251,8 @@ int run(int argc, char** argv) {
     });
     appendToLog(exeDir(), "Launch " + joinPath(scDir, "StarCraft.exe") + ": " +
                               (r.ok ? std::string("ok") : r.errorKey + " " + r.errorDetail));
+    if (r.ok && !r.discCheckFixed)
+      appendToLog(exeDir(), "Disc check not fixed: the original StarCraft campaigns may not start");
     if (!r.ok) {
       ctx.audio.error();
       ctx.say(r.errorKey, {r.errorDetail});
@@ -255,12 +260,12 @@ int run(int argc, char** argv) {
     }
     if (ownProcess) CloseHandle(ownProcess);
     ownProcess = r.process;
+    if (chosen.mode == GameChoice::Mode::Campaign) screens.startCampaign(chosen.campaign);
     return true;
   };
 
   if (!isStarCraftRunning() && !opt.noLaunch) {
-    GameChoice choice;
-    if (!runConsoleSetup(setup, console, choice)) {
+    if (!runConsoleSetup(setup, console, chosen)) {
       ctx.say("PROGRAM_SHUTDOWN");
       Sleep(800);
       return 0;
@@ -282,8 +287,9 @@ int run(int argc, char** argv) {
 
   // Setup reopened with F9 at StarCraft's menus (between matches).
   bool restartRequested = false;
-  setup.onStart = [&](const GameChoice&) {
+  setup.onStart = [&](const GameChoice& c) {
     ctx.keys.setCaptureAll(false);
+    chosen = c;
     if (ownProcess) {
       restartRequested = true;
     } else {
@@ -297,12 +303,15 @@ int run(int argc, char** argv) {
 
   std::unique_ptr<Session> session;
   bool wasInGame = false;
+  std::string result;    // of the match that ended at endedMs
+  uint64_t endedMs = 0;  // 0: already said
   uint64_t lastWindowCheck = 0;
   for (;;) {
     BWAPI::BWAPIClient.update();
     ctx.nowMs = nowMs();
     if (!BWAPI::BWAPIClient.isConnected()) {
       session.reset();
+      screens.rest();
       ctx.keys.setInGame(false);
       if (ownProcess && WaitForSingleObject(ownProcess, 0) == WAIT_OBJECT_0) {
         ctx.say("STARCRAFT_EXITED");
@@ -314,7 +323,17 @@ int run(int argc, char** argv) {
     }
     if (ctx.nowMs - lastWindowCheck > 1000) {
       lastWindowCheck = ctx.nowMs;
-      ctx.keys.setGameWindow(findStarCraftWindow());
+      const HWND w = findStarCraftWindow();
+      ctx.keys.setGameWindow(w);
+      ctx.starcraft.attach(w, ownProcess);
+      // The title tells which of the two StarCraft runs as. Once it has been
+      // Brood War, the CD key files are good (Installer::ensureKeyFiles).
+      wchar_t title[32] = {};
+      if (w && GetWindowTextW(w, title, 32) && lstrcmpiW(title, L"Brood War") == 0 &&
+          ctx.config.getString("brood_war_works", "") != scDir) {
+        ctx.config.set("brood_war_works", scDir);
+        ctx.saveConfig();
+      }
     }
 
     const bool inGame = BWAPI::Broodwar->isInGame();
@@ -337,23 +356,44 @@ int run(int argc, char** argv) {
       for (const auto& e : BWAPI::Broodwar->getEvents()) session->onEvent(e);
     }
     if (!inGame && wasInGame) {
+      endedMs = ctx.nowMs;
+      result = session ? session->result() : std::string();
       session.reset();
-      ctx.say("BACK_AT_MENUS");
     }
+    // Loading a saved game ends the match too, with another one right behind
+    // it: that is no defeat, so wait until StarCraft shows its menus.
+    if (inGame) {
+      endedMs = 0;
+    } else if (endedMs && (ctx.starcraft.mode() == GameMode::Menus || ctx.nowMs - endedMs > 3000)) {
+      endedMs = 0;
+      if (!result.empty()) ctx.announce(result);
+      ctx.announce("BACK_AT_MENUS");
+    }
+    if (inGame != wasInGame) screens.rest();
     wasInGame = inGame;
     ctx.keys.setInGame(inGame && !setup.isOpen());
+    if (session) {
+      screens.gameFrame();
+    } else if (!setup.isOpen()) {
+      screens.menuFrame(chosen.mode != GameChoice::Mode::Manual && chosen.mode != GameChoice::Mode::Campaign);
+    }
 
     console.pump();
     KeyEvent k;
     while (ctx.keys.poll(k)) {
       if (setup.isOpen()) {
         setup.key(k);
+      } else if (session && screens.reading() && k.kind == KeyEvent::Kind::Key) {
+        screens.key(k);
       } else if (session) {
         if (k.kind == KeyEvent::Kind::ChatStarted && k.vk == VK_F7) KeyboardHook::typeKey(VK_RETURN);
         session->onKey(k);
       } else if (k.vk == VK_F9) {
+        screens.rest();
         ctx.keys.setCaptureAll(true);
         setup.open(true);
+      } else {
+        screens.key(k);
       }
     }
     if (session) session->onFrame();
@@ -381,7 +421,10 @@ int run(int argc, char** argv) {
       ctx.say("RESTARTING_STARCRAFT");
       BWAPI::BWAPIClient.disconnect();
       closeOwnStarCraft(ownProcess);
+      screens.rest();
+      ctx.starcraft.close();
       if (!launch() || !connect(ctx, console, ownProcess)) break;
+      lastWindowCheck = 0;
     }
   }
 

@@ -70,7 +70,7 @@ void Session::onStart() {
 
 void Session::onEnd(bool isWinner) {
   flushBatches();
-  ctx_.say(isWinner ? "VICTORY" : "DEFEAT", {}, false);
+  result_ = isWinner ? "VICTORY" : "DEFEAT";
 }
 
 void Session::onFrame() {
@@ -79,6 +79,7 @@ void Session::onFrame() {
     tick();
   }
   flushBatches();
+  readScreenText();
 }
 
 void Session::setMode(Mode m) {

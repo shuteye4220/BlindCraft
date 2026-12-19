@@ -19,6 +19,35 @@ bool Session::ignoredType(UnitType t) const {
          t == UnitTypes::Unknown || t == UnitTypes::None;
 }
 
+// BWAPI reports chat but not what a map's triggers write on the screen, and
+// the campaigns tell their story and give their orders that way.
+void Session::readScreenText() {
+  if (ctx_.nowMs - lastScreenTextMs_ < 100) return;
+  lastScreenTextMs_ = ctx_.nowMs;
+  std::vector<std::string> lines;
+  int next = 0;
+  if (!ctx_.starcraft.screenLines(lines, next)) return;
+  recentChat_.erase(std::remove_if(recentChat_.begin(), recentChat_.end(),
+                                   [this](const Chat& c) { return ctx_.nowMs - c.atMs > 3000; }),
+                    recentChat_.end());
+  const int n = static_cast<int>(lines.size());
+  if (ctx_.config.getBool("screen_text", true)) {
+    // StarCraft fills the lines in turn, so the one it fills next is the oldest.
+    for (int i = 0; i < n; ++i) {
+      const size_t at = static_cast<size_t>((next + i) % n);
+      const std::string& line = lines[at];
+      if (line.empty() || (at < screenText_.size() && screenText_[at] == line)) continue;
+      // BWAPI introduces itself there at the start of every match.
+      if (line.find("BWAPI") != std::string::npos || line.find("Enabled Flag") != std::string::npos) continue;
+      const bool chat = std::any_of(recentChat_.begin(), recentChat_.end(), [&line](const Chat& c) {
+        return line.find(c.name) != std::string::npos && line.find(c.text) != std::string::npos;
+      });
+      if (!chat) ctx_.sayText(line, false);
+    }
+  }
+  screenText_ = std::move(lines);
+}
+
 void Session::onEvent(const Event& e) {
   Player me = Broodwar->self();
   switch (e.getType()) {
@@ -32,8 +61,11 @@ void Session::onEvent(const Event& e) {
       break;
     }
     case EventType::ReceiveText:
-      if (e.getPlayer())
-        ctx_.announce("PLAYER_SAID", {e.getPlayer()->getName(), sanitizeForSpeech(e.getText(), 300)});
+      if (e.getPlayer()) {
+        const std::string text = sanitizeForSpeech(e.getText(), 300);
+        ctx_.announce("PLAYER_SAID", {e.getPlayer()->getName(), text});
+        recentChat_.push_back({e.getPlayer()->getName(), text, ctx_.nowMs});
+      }
       break;
     case EventType::PlayerLeft:
       if (e.getPlayer()) ctx_.announce("PLAYER_LEFT", {e.getPlayer()->getName()});
@@ -49,7 +81,10 @@ void Session::onEvent(const Event& e) {
       }
       break;
     }
-    case EventType::SaveGame: ctx_.announce("GAME_SAVED"); break;
+    case EventType::SaveGame:
+      ctx_.announce("GAME_SAVED");
+      recentChat_.push_back({"", "Game saved", ctx_.nowMs});  // StarCraft writes that too
+      break;
     case EventType::UnitComplete: {
       Unit u = e.getUnit();
       if (u && u->getPlayer() == me) unitReady(u);

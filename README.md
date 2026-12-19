@@ -20,6 +20,10 @@ Bug reports from real games are very welcome.
   folder, your race, your opponents and the game type. BWAPI then clicks
   through StarCraft's menus for you. F9 at StarCraft's menus brings the setup
   back between games.
+- **All six campaigns, and StarCraft's own menus read aloud.** Choose an
+  episode and BlindCraft goes to it through StarCraft's menus. Stories,
+  briefings, objectives, mission lists, saved games and score screens are
+  read from StarCraft's memory.
 - **Map cursor.** Arrow keys move tile by tile. Each step plays a tone:
   - **Pitch is the row.** North is high, south is low, two octaves in exact
     semitones, so with perfect pitch you can tell the row.
