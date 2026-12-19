@@ -151,10 +151,12 @@ add_executable(BlindCraft
   src/game/Events.cpp
   src/game/Info.cpp
   src/game/Menu.cpp
+  src/game/MenuReader.cpp
   src/game/Navigation.cpp
   src/game/Selection.cpp
   src/game/Session.cpp
   src/platform/ConsoleInput.cpp
+  src/platform/Dialogs.cpp
   src/platform/Download.cpp
   src/platform/KeyboardHook.cpp
   src/platform/KeyWindow.cpp

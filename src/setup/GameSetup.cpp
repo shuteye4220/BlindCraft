@@ -110,7 +110,8 @@ GameChoice GameSetup::lastChoice() const {
   c.mode = mode == "host" ? GameChoice::Mode::Host
            : mode == "join" ? GameChoice::Mode::Join
            : mode == "manual" ? GameChoice::Mode::Manual
-                              : GameChoice::Mode::Custom;
+           : mode == "campaign" ? GameChoice::Mode::Campaign
+                                : GameChoice::Mode::Custom;
   c.map = cfg.getString("setup_map", "");
   c.mapLabel = cfg.getString("setup_map_label", c.map);
   c.race = cfg.getString("setup_race", "Random");
@@ -120,6 +121,7 @@ GameChoice GameSetup::lastChoice() const {
   c.gameTypeExtra = cfg.getString("setup_game_type_extra", "");
   c.minPlayers = cfg.getInt("setup_min_players", 2, 2, 8);
   c.autoRestart = cfg.getBool("setup_auto_restart", false);
+  c.campaign = cfg.getInt("setup_campaign", 1, 1, 6);
   return c;
 }
 
@@ -128,7 +130,8 @@ void GameSetup::remember(const GameChoice& c) {
   const char* mode = c.mode == GameChoice::Mode::Host   ? "host"
                      : c.mode == GameChoice::Mode::Join ? "join"
                      : c.mode == GameChoice::Mode::Manual ? "manual"
-                                                          : "custom";
+                     : c.mode == GameChoice::Mode::Campaign ? "campaign"
+                                                            : "custom";
   cfg.set("setup_mode", mode);
   cfg.set("setup_map", c.map);
   cfg.set("setup_map_label", c.mapLabel);
@@ -139,6 +142,7 @@ void GameSetup::remember(const GameChoice& c) {
   cfg.set("setup_game_type_extra", c.gameTypeExtra);
   cfg.setInt("setup_min_players", c.minPlayers);
   cfg.setBool("setup_auto_restart", c.autoRestart);
+  cfg.setInt("setup_campaign", c.campaign);
   ctx_.saveConfig();
 }
 
@@ -151,6 +155,8 @@ std::string GameSetup::describe(const GameChoice& c) const {
       return ctx_.t("SETUP_DESC_HOST", {c.mapLabel, raceLabel(c.race), arg(c.minPlayers)});
     case GameChoice::Mode::Join:
       return ctx_.t("SETUP_DESC_JOIN", {raceLabel(c.race)});
+    case GameChoice::Mode::Campaign:
+      return ctx_.t("SETUP_DESC_CAMPAIGN", {ctx_.t("CAMPAIGN_" + std::to_string(c.campaign))});
     case GameChoice::Mode::Manual: break;
   }
   return ctx_.t("SETUP_MANUAL");
@@ -171,6 +177,7 @@ void GameSetup::open(bool inStarCraft) {
     if (mode == GameChoice::Mode::Join) chooseRace(c);
     else chooseMap(c);
   };
+  page.items.push_back({ctx_.t("SETUP_CAMPAIGN"), [this] { chooseCampaign(); }});
   page.items.push_back({ctx_.t("SETUP_CUSTOM"), [start] { start(GameChoice::Mode::Custom); }});
   page.items.push_back({ctx_.t("SETUP_HOST"), [start] { start(GameChoice::Mode::Host); }});
   page.items.push_back({ctx_.t("SETUP_JOIN"), [start] { start(GameChoice::Mode::Join); }});
@@ -182,6 +189,25 @@ void GameSetup::open(bool inStarCraft) {
   m.pages.push_back(std::move(page));
   stayOpen(m);
   menus_.reset(std::move(m));
+}
+
+void GameSetup::chooseCampaign() {
+  const GameChoice last = lastChoice();
+  Menu m;
+  m.title = ctx_.t("SETUP_CHOOSE_CAMPAIGN");
+  MenuPage page{m.title, {}};
+  for (int n = 1; n <= 6; ++n) {
+    page.items.push_back({ctx_.t("CAMPAIGN_" + std::to_string(n)), [this, n] {
+      GameChoice c = lastChoice();
+      c.mode = GameChoice::Mode::Campaign;
+      c.campaign = n;
+      finish(c);
+    }});
+    if (n == last.campaign) m.item = page.items.size() - 1;
+  }
+  m.pages.push_back(std::move(page));
+  stayOpen(m);
+  menus_.push(std::move(m));
 }
 
 void GameSetup::chooseMap(std::shared_ptr<GameChoice> c) {
@@ -389,6 +415,7 @@ bool GameSetup::writeBwapiIni(const GameChoice& c) const {
   IniValues v;
   switch (c.mode) {
     case GameChoice::Mode::Manual:
+    case GameChoice::Mode::Campaign:  // MenuReader goes through the menus
       v = {{"auto_menu", "OFF"}};
       break;
     case GameChoice::Mode::Custom:
@@ -404,7 +431,8 @@ bool GameSetup::writeBwapiIni(const GameChoice& c) const {
       v = {{"auto_menu", "LAN"}, {"map", ""}, {"game", "JOIN_FIRST"}};  // blank map = join
       break;
   }
-  if (c.mode != GameChoice::Mode::Manual) {
+  const bool ownMenus = c.mode == GameChoice::Mode::Manual || c.mode == GameChoice::Mode::Campaign;
+  if (!ownMenus) {
     v.push_back({"race", c.race});
     v.push_back({"game_type", c.gameType});
     v.push_back({"game_type_extra", c.gameTypeExtra});
@@ -413,7 +441,7 @@ bool GameSetup::writeBwapiIni(const GameChoice& c) const {
     v.push_back({"mapiteration", "RANDOM"});
     v.push_back({"save_replay", "maps\\replays\\BlindCraft\\$Y $b $d\\%MAP%_$H$M$S.rep"});
   }
-  v.push_back({"auto_restart", c.autoRestart ? "ON" : "OFF"});
+  v.push_back({"auto_restart", c.autoRestart && !ownMenus ? "ON" : "OFF"});
   for (const auto& kv : v)
     if (!safeIniValue(kv.second)) return fail("the value for " + kv.first + " can't go in an ini file: " + kv.second);
 

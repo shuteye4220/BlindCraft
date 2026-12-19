@@ -158,6 +158,20 @@ void Session::openMapInfo() {
   Menu m;
   m.title = ctx_.t("MAP_ABOUT");
   MenuPage page{ctx_.t("MAP_ABOUT"), {}};
+  // What to do, first: it changes during a mission, so it is never cached.
+  const std::string objectives = ctx_.starcraft.objectives();
+  for (size_t from = 0; from < objectives.size();) {
+    const size_t end = std::min(objectives.find('\n', from), objectives.size());
+    const bool goesOn = objectives[from] == ' ' && !page.items.empty();  // a long line, wrapped
+    const std::string line = trim(objectives.substr(from, end - from));
+    from = end + 1;
+    if (line.empty()) continue;
+    if (goesOn) {
+      page.items.back().label += " " + line;
+      continue;
+    }
+    page.items.push_back({page.items.empty() ? ctx_.t("MAP_OBJECTIVES", {line}) : line, nullptr});
+  }
   for (size_t i = 0; i < mapInfo_.size(); ++i) {
     const TilePosition go = i < mapInfoGo_.size() ? mapInfoGo_[i] : TilePositions::Invalid;
     if (!go.isValid()) {

@@ -17,7 +17,10 @@ BlindCraft is closed.
 | `speak_empty_tiles` | `0` | Say the terrain on every step, not only when it changes. |
 | `announce_kills` | `1` | Announce enemies you destroy. |
 | `announce_idle_workers` | `1` | Announce when idle workers appear. |
+| `screen_text` | `1` | Read the text StarCraft writes on the screen during a match (mission hints, new objectives). |
 | `starcraft_path` | *(empty)* | StarCraft folder, if BlindCraft isn't inside it. |
 | `player_name` | `FIRST` | StarCraft player profile the setup selects. `FIRST` uses the first profile, or creates one called "bwapi" if there is none. |
 
 The `setup_*` keys hold your last game setup, for "Play again".
+`brood_war_works` is the StarCraft folder that has already run as Brood War;
+BlindCraft doesn't ask for a CD key there.

@@ -11,6 +11,7 @@
 #include "../core/Config.h"
 #include "../core/Lang.h"
 #include "../core/Text.h"
+#include "../platform/Dialogs.h"
 #include "../platform/KeyboardHook.h"
 #include "../speech/Speech.h"
 
@@ -25,6 +26,7 @@ struct Context {
   Speech speech;
   Audio audio;
   KeyboardHook keys;
+  StarCraftMemory starcraft;  // StarCraft's own screens; attached by the main loop
   uint64_t nowMs = 0;  // updated once per loop iteration
   std::string scDir;   // StarCraft's folder, for reading its archives
   std::function<void(const std::string&)> log;  // a line in BlindCraft's log, if set

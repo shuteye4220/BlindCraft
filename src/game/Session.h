@@ -31,6 +31,8 @@ class Session {
   bool exitRequested() const { return exitRequested_; }
   void setRtsControls(bool on);
   void onEnd(bool isWinner);
+  // How the match ended, as a translation key; empty while it goes on.
+  const std::string& result() const { return result_; }
   void onEvent(const BWAPI::Event& e);
   void onKey(const KeyEvent& k);
 
@@ -226,6 +228,15 @@ class Session {
   void checkResearch();
   void unitReady(BWAPI::Unit u);
   bool ignoredType(BWAPI::UnitType t) const;
+  // Text StarCraft writes over the map: mission hints, new objectives.
+  void readScreenText();
+  std::vector<std::string> screenText_;
+  uint64_t lastScreenTextMs_ = 0;
+  struct Chat {
+    std::string name, text;
+    uint64_t atMs = 0;
+  };
+  std::vector<Chat> recentChat_;  // already spoken, and about to show up there
 
   Context& ctx_;
   Describer d_;
@@ -267,6 +278,7 @@ class Session {
 
   void confirm(const std::string& question, std::function<void()> yes);
   bool exitRequested_ = false;
+  std::string result_;
   // Unit voices: "what?" when chosen, "yes, sir" when ordered.
   void voiceWhat(BWAPI::Unit u);
   void voiceYes();

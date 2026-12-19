@@ -26,7 +26,7 @@ struct MapEntry {
 };
 
 struct GameChoice {
-  enum class Mode { Custom, Host, Join, Manual };
+  enum class Mode { Custom, Host, Join, Manual, Campaign };
   Mode mode = Mode::Custom;
   std::string map;           // relPath, or a wildcard like maps\BroodWar\*.sc?
   std::string mapLabel;
@@ -37,6 +37,7 @@ struct GameChoice {
   std::string gameTypeExtra;
   int minPlayers = 2;
   bool autoRestart = false;
+  int campaign = 1;         // 1 Rebel Yell ... 6 The Queen of Blades
 };
 
 // Lists *.scm and *.scx under <scDir>\maps (not replays), sorted by folder
@@ -66,6 +67,7 @@ class GameSetup {
   std::string describe(const GameChoice& c) const;
 
  private:
+  void chooseCampaign();
   void chooseMap(std::shared_ptr<GameChoice> c);
   void chooseRace(std::shared_ptr<GameChoice> c);
   void chooseEnemies(std::shared_ptr<GameChoice> c);

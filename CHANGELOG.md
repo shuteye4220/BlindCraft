@@ -2,6 +2,31 @@
 
 Release notes are taken from the section matching the tag.
 
+## Unreleased
+
+- **All six campaigns.** Game setup has a new "Campaign" item: choose an
+  episode and BlindCraft goes through StarCraft's menus to it, stopping only
+  for what you have to decide (which player name, which mission).
+- **StarCraft's own screens are read aloud**: the main menu, player names,
+  campaigns and their stories, mission briefings with their objectives, saved
+  games, replays, score screens, and the boxes StarCraft opens over a match,
+  such as its tips and its own game menu. Up and Down move, Tab skips to what
+  you can use, Enter or Space chooses, F1 helps, F2 reads the screen again;
+  every other key still goes to StarCraft.
+- **The original StarCraft campaigns start again.** With BWAPI loaded,
+  StarCraft never noticed that it was on the Brood War disc and dropped back
+  to the campaign screen without a word.
+- **Text on the screen is read during a match**: mission hints, new
+  objectives. The game menu's Settings page turns it off.
+- **F9 starts with the mission's objectives**, as they are now.
+- **Save and load during a match**: the game menu (F10) opens StarCraft's own
+  menu.
+- **ZDSR works without copying files.** `ZDSRAPI.dll` is loaded from where
+  ZDSR is installed.
+- The CD key question is no longer asked where StarCraft has already run as
+  Brood War.
+- Loading a saved game is no longer announced as a defeat.
+
 ## v0.1.0-alpha.29
 
 - **Unit numbers, like SoundRTS.** Every unit keeps a number for its type

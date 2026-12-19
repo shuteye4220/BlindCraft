@@ -2,7 +2,8 @@
 //
 // F10: a spoken game menu standing in for StarCraft's, which a screen
 // reader can't see. Everything here goes through BWAPI or BlindCraft's own
-// settings; nothing clicks around in StarCraft's dialogs.
+// settings. StarCraft's menu, for saving and loading, is one of the items;
+// MenuReader reads it.
 #include <algorithm>
 #include <cstdlib>
 
@@ -50,6 +51,9 @@ void Session::openGameMenu() {
   if (!multi) {
     game.items.push_back({ctx_.t("GM_FASTER"), [this] { changeSpeed(+1); }, true});
     game.items.push_back({ctx_.t("GM_SLOWER"), [this] { changeSpeed(-1); }, true});
+  }
+  if (!replay) {
+    game.items.push_back({ctx_.t("GM_STARCRAFT_MENU"), [] { KeyboardHook::typeKey(VK_F10); }});
   }
   if (!multi && !replay) {
     game.items.push_back({ctx_.t("GM_RESTART"), [this] {
@@ -111,6 +115,12 @@ void Session::openGameMenu() {
     ctx_.config.setBool("unit_voices", on);
     ctx_.saveConfig();
     ctx_.say(on ? "VOICES_ON" : "VOICES_OFF");
+  }});
+  settings.items.push_back({ctx_.t(ctx_.config.getBool("screen_text", true) ? "GM_SCREEN_TEXT_OFF" : "GM_SCREEN_TEXT_ON"), [this] {
+    const bool on = !ctx_.config.getBool("screen_text", true);
+    ctx_.config.setBool("screen_text", on);
+    ctx_.saveConfig();
+    ctx_.say(on ? "SCREEN_TEXT_ON" : "SCREEN_TEXT_OFF");
   }});
   settings.items.push_back({rts_ ? ctx_.t("GM_USE_CLASSIC") : ctx_.t("GM_USE_RTS"), [this] { setRtsControls(!rts_); }});
   settings.items.push_back({ctx_.t("GM_KEYS_TO_STARCRAFT"), [this] {

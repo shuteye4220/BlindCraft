@@ -11,7 +11,8 @@
 //   - chat: Shift+Enter opens StarCraft's chat line and every key goes to
 //     StarCraft until the message is sent (Enter) or cancelled (Esc).
 // Outside a match (StarCraft's menus) only F9 is taken, to open BlindCraft's
-// game setup; while that setup is open it takes every key.
+// game setup (while that setup is open it takes every key), and the few keys
+// that move around a screen BlindCraft is reading: see StarCraftKeys.
 //
 // Privacy: the hook looks at a key only when the StarCraft window is the
 // foreground window; otherwise it hands the key on untouched. Keys are never
@@ -36,6 +37,14 @@ struct KeyEvent {
   bool repeat = false;  // auto-repeat of a held key
 };
 
+// Which keys BlindCraft takes while it reads one of StarCraft's own screens
+// (game/MenuReader.h). The rest goes to StarCraft, so its hotkeys work.
+enum class StarCraftKeys : uint8_t {
+  None,     // no screen is being read
+  Buttons,  // arrows, Tab, Home, End, Enter, Space, F1, F2
+  Typing    // only Tab, F1, F2: StarCraft's list or text box has the rest
+};
+
 class KeyboardHook {
  public:
   KeyboardHook() = default;
@@ -51,6 +60,13 @@ class KeyboardHook {
   void setGameWindow(HWND w) { gameWindow_.store(w); }
   // While BlindCraft's setup menu is open over StarCraft, take every key.
   void setCaptureAll(bool v) { captureAll_.store(v); }
+  // Set on every frame of a screen being read. It lapses by itself when the
+  // frames stop, as they do while a film plays or a mission loads, so the
+  // keys that skip a film reach StarCraft.
+  void setStarCraftKeys(StarCraftKeys v) {
+    starCraftKeysMs_.store(GetTickCount64());
+    starCraftKeys_.store(v);
+  }
   // Sound RTS controls (the default): F7 opens chat, Shift+Enter is ours,
   // and a few Alt shortcuts belong to BlindCraft. Classic: Shift+Enter chats.
   void setRtsControls(bool v) { rts_.store(v); }
@@ -76,6 +92,8 @@ class KeyboardHook {
   std::atomic<bool> chat_{false};
   std::atomic<bool> captureAll_{false};
   std::atomic<bool> rts_{true};
+  std::atomic<StarCraftKeys> starCraftKeys_{StarCraftKeys::None};
+  std::atomic<uint64_t> starCraftKeysMs_{0};
   bool swallowedDown_[256] = {};  // touched only on the hook thread
   bool held_[256] = {};           // for auto-repeat detection, hook thread only
   std::mutex mutex_;

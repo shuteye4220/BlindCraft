@@ -15,13 +15,28 @@ keys. These still reach StarCraft and Windows:
 
 | Key | What it does |
 |---|---|
-| F10 | BlindCraft's game menu, which reads aloud: pause, game speed, restart, quit the mission or surrender, exit StarCraft; on its Settings page (Right arrow) StarCraft's music and sound-effect volume, unit voices, BlindCraft's volume and the control scheme. It replaces StarCraft's own F10 menu, which a screen reader can't see. |
+| F10 | BlindCraft's game menu, which reads aloud: pause, game speed, restart, quit the mission or surrender, exit StarCraft; on its Settings page (Right arrow) StarCraft's music and sound-effect volume, unit voices, BlindCraft's volume and the control scheme. StarCraft's own F10 menu, for saving and loading, is one of its items. |
 | Pause | Pause or resume |
 | F11 | Keyboard to StarCraft and back. Use it to work StarCraft's own screens directly. |
 | F7 (Sound RTS) / Shift+Enter (classic) | Opens StarCraft's chat line. Everything you type goes to the chat until Enter sends it or Escape cancels. |
 
-At StarCraft's menus (outside a match) BlindCraft only takes **F9**, which
-opens the game setup.
+## StarCraft's own screens
+
+At StarCraft's menus, and when StarCraft opens a box over a match (its tips,
+its own game menu), BlindCraft reads the screen aloud. It only takes these
+keys; the rest, such as Escape and StarCraft's hotkeys, go to StarCraft.
+
+| Key | What it does |
+|---|---|
+| Up / Down | Previous / next line, button or other control |
+| Tab / Shift+Tab | The same, but only what you can use |
+| Home / End | First / last |
+| Enter or Space | Choose it. While a campaign tells its story: go on. |
+| F1 / F2 | Help / read the whole screen again |
+| F9 | Game setup (only at the menus) |
+
+In a list with several entries and in a text box StarCraft itself has the
+arrows, Home, End and Enter; Tab goes on to the next control.
 
 ## Sound RTS controls
 
