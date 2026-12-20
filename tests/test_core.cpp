@@ -19,6 +19,7 @@
 #include "core/EventBatcher.h"
 #include "core/Crc32.h"
 #include "core/StarKey.h"
+#include "core/KeyCombo.h"
 #include "core/MapOverview.h"
 #include "core/UnitSounds.h"
 #include "core/Wav.h"
@@ -603,6 +604,43 @@ void testMainExits() {
   CHECK(!bc::analyseMain(g, std::vector<uint8_t>(5, 1), {2, 2}).valid);
 }
 
+void testKeyCombo() {
+  bc::KeyCombo k;
+  k.vk = 'E';
+  k.ctrl = k.shift = true;
+  CHECK_EQ(k.name(), std::string("Ctrl+Shift+E"));
+  bc::KeyCombo back;
+  CHECK(bc::KeyCombo::parse("Ctrl+Shift+E", back));
+  CHECK(back == k);
+  CHECK(bc::KeyCombo::parse("shift+ctrl+e", back));  // any order, any case
+  CHECK(back == k);
+  CHECK(bc::KeyCombo::parse("Page Down", back));
+  CHECK_EQ(back.vk, 0x22);
+  CHECK(bc::KeyCombo::parse("Alt+F12", back));
+  CHECK_EQ(back.vk, 0x7B);
+  CHECK(back.alt && !back.ctrl);
+  CHECK(bc::KeyCombo::parse("Semicolon", back));
+  CHECK_EQ(back.name(), std::string("Semicolon"));
+  CHECK(bc::KeyCombo::parse("Ctrl+7", back));
+  CHECK_EQ(back.vk, '7');
+  CHECK(!bc::KeyCombo::parse("F13", back));
+  CHECK(!bc::KeyCombo::parse("Ctrl+", back));
+  CHECK(!bc::KeyCombo::parse("Hyper+Q", back));
+  CHECK(!bc::KeyCombo::parse("", back));
+  // Every named key survives a round trip through its code and name.
+  for (uint32_t vk = 1; vk < 256; ++vk) {
+    for (uint32_t mods = 0; mods < 8; ++mods) {
+      const bc::KeyCombo c = bc::KeyCombo::fromCode(vk | (mods << 16));
+      if (c.name().empty()) continue;
+      bc::KeyCombo r;
+      if (!bc::KeyCombo::parse(c.name(), r) || !(r == c)) {
+        CHECK(false);
+        break;
+      }
+    }
+  }
+}
+
 int main() {
   testText();
   testLang();
@@ -621,6 +659,7 @@ int main() {
   testUnitSounds();
   testMapOverview();
   testMainExits();
+  testKeyCombo();
   std::printf("%d checks, %d failures\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;
 }

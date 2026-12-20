@@ -3,6 +3,8 @@
 // Key handling. The full key list is in docs/KEYS.md; keep the two in step.
 #include "Session.h"
 
+#include <cctype>
+
 #include <algorithm>
 
 #include "../core/Direction.h"
@@ -14,6 +16,7 @@ namespace bc {
 
 Session::Session(Context& ctx) : ctx_(ctx), d_(ctx), menus_(ctx) {
   d_.numberOf = [this](Unit u) { return unitNumber(u); };
+  loadKeyRemap();
   rts_ = ctx_.config.getString("controls", "soundrts") != "classic";
   ctx_.keys.setRtsControls(rts_);
 }
@@ -46,6 +49,22 @@ void Session::onStart() {
       vs += d_.name(p->getRace());
     }
     line += " " + ctx_.t("MATCHUP", {d_.name(me->getRace()), vs.empty() ? "?" : vs});
+    // Did StarCraft give you the race you chose? (A reported problem; the
+    // log line says which game type and races were involved.)
+    const std::string chosen = ctx_.config.getString("setup_race", "Random");
+    const std::string mode = ctx_.config.getString("setup_mode", "");
+    auto lower = [](std::string x) {
+      for (char& ch : x) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+      return x;
+    };
+    if (mode != "manual" && lower(chosen).rfind("random", 0) != 0 && lower(chosen) != lower(me->getRace().getName())) {
+      line += " " + ctx_.t("RACE_MISMATCH", {d_.name(me->getRace()), chosen});
+      if (ctx_.log)
+        ctx_.log("Race mismatch: chose " + chosen + ", got " + me->getRace().getName() + "; enemy race chosen " +
+                 ctx_.config.getString("setup_enemy_race", "?") + ", game type " +
+                 ctx_.config.getString("setup_game_type", "?") + ", map " + Broodwar->mapFileName() +
+                 ", enemies " + vs);
+    }
     const TilePosition home = me->getStartLocation();
     if (home.isValid()) {
       const Compass area = mapArea(home.x, home.y, mapW_, mapH_);
@@ -74,6 +93,7 @@ void Session::onEnd(bool isWinner) {
 }
 
 void Session::onFrame() {
+  if (rts_) followGroup();
   if (ctx_.nowMs - lastTickMs_ >= 1000) {
     lastTickMs_ = ctx_.nowMs;
     tick();
@@ -108,6 +128,7 @@ void Session::onKey(const KeyEvent& k) {
     openGameMenu();
     return;
   }
+  if (captureKey(k)) return;  // waiting for a new key in the key bindings menu
   if (k.vk == VK_F1 && k.ctrl && k.shift) {
     setRtsControls(!rts_);
     return;
@@ -121,13 +142,15 @@ void Session::onKey(const KeyEvent& k) {
     return;
   }
   if (rts_) {
-    const bool ordersKey = k.vk == 'A' || k.vk == VK_RETURN || k.vk == VK_BACK;
+    KeyEvent key = k;
+    applyRemap(key);  // custom keys act as the default key of their action
+    const bool ordersKey = key.vk == 'A' || key.vk == VK_RETURN || key.vk == VK_BACK;
     if ((!Broodwar->self() || Broodwar->isReplay()) && ordersKey) {
       ctx_.audio.error();
       ctx_.say("NOT_IN_REPLAY");
       return;
     }
-    rtsKey(k);
+    rtsKey(key);
     return;
   }
   // Replays and observer slots have no player of our own: allow looking

@@ -2,6 +2,24 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.30
+
+- **Space follows, like SoundRTS**: it says who you command and where, takes
+  you to them, and keeps the view on them as they move, naming each new
+  square, until you move the view yourself.
+- **Markers**: Ctrl+2 to Ctrl+5 set a marker on your square (or tile), 2 to
+  5 jump back to it, alongside Ctrl+Home for your base.
+- **Custom keys**: F10, Settings, Key bindings lists every Sound RTS action
+  with its key; choose one and press its new key (the key's old action
+  moves to the freed key). Reset puts the defaults back.
+- **Race check**: if StarCraft starts you as a different race from the one
+  you chose, BlindCraft says so at the start and writes the game type, races
+  and map to the log. (Reported: choosing Terran against a Protoss computer
+  and getting Protoss. BlindCraft passes both races to BWAPI correctly; the
+  likely causes are Use Map Settings maps, which fix each player's race, or
+  team game types, whose setup screen BWAPI may misread. The log line will
+  tell.)
+
 ## v0.1.0-alpha.29
 
 - **Unit numbers, like SoundRTS.** Every unit keeps a number for its type

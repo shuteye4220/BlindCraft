@@ -43,6 +43,8 @@ square you're on.
 | Alt+Page Down / Up | Unexplored squares |
 | F8 | Zoom in to single tiles (arrows then move one tile); F8 or Escape zooms out |
 | Ctrl+Home | Your base's square |
+| Ctrl+2 to Ctrl+5 | Set marker 2 to 5 on your square (or tile, zoomed in) |
+| 2 to 5 | Go to marker 2 to 5 |
 | \` (backquote) | The square of the last alert ("under attack") |
 
 ### Targets
@@ -219,7 +221,7 @@ work in single player.
 |---|---|
 | Z / X / C | Minerals / gas / supply |
 | V | Health of who you command |
-| Space | Who you command |
+| Space | Who you command and where; then the view goes to them and follows them as they move, naming each new square, until you move the view yourself (arrows, Page keys, Tab, A, B, markers...) |
 | F3 | Game time |
 | F4 | What's in production, idle production buildings |
 | F9 | About this map: size, start locations, your base, the ways into your main base (each ramp's width, direction and square; Enter on one goes there), whether the ground is all connected or split into islands, high and low ground, the nearest bases to expand to (Enter goes there), and the map author's own description. One sentence per line: arrows to read, Escape to close. Also in the game menu. |
@@ -239,6 +241,18 @@ work in single player.
 | Ctrl+Shift+F12 | Write the missing translations file |
 | Ctrl+M | BlindCraft's sounds on or off |
 | Ctrl+Shift+F1 | Classic BlindCraft controls |
+
+### Changing keys
+
+Every Sound RTS key above can be changed: game menu (F10), Settings page,
+Key bindings. Its pages list each action with its key; choose one, then
+press the new key. If that key already did something, that action moves to
+the old key, so nothing is ever lost. Changed keys say what they normally
+are, and the Reset page puts everything back. F10, F11, F7, Escape and
+Ctrl+Shift+F1 stay where they are, and Alt combinations other than the few
+BlindCraft uses go to StarCraft. Changes are saved as `rts_keys` in
+`blindcraft.ini`, readable like `Ctrl+Q=Q;Q=Ctrl+Q`. This list and F1 always
+give the default keys.
 
 # Classic BlindCraft controls
 

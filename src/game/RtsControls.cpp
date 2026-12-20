@@ -502,12 +502,69 @@ void Session::sayHealth() {
 
 void Session::rtsHelp() { ctx_.say(zoom_ ? "HELP_RTS_ZOOM" : "HELP_RTS"); }
 
+// ---------------------------------------------------------------- following
+
+// Space turned it on: keep the view on the first unit you command as it
+// moves, quietly naming each new square, until you move the view yourself.
+void Session::followGroup() {
+  if (!follow_ || ctx_.nowMs - lastFollowMs_ < 250) return;
+  lastFollowMs_ = ctx_.nowMs;
+  pruneSelection();
+  if (selection_.empty()) {
+    follow_ = false;
+    return;
+  }
+  const TilePosition p = selection_.front()->getTilePosition();
+  if (zoom_) {
+    if (p != cursor_) {
+      cursor_ = p;
+      followCamera();
+    }
+    return;
+  }
+  const int sx = p.x / squareSize(), sy = p.y / squareSize();
+  if (sx != squareX_ || sy != squareY_) {
+    setSquare(sx, sy, false);
+    ctx_.announce("FOLLOW_SQUARE", {squareName(sx, sy)});
+  }
+}
+
 // --------------------------------------------------------------------- keys
 
 bool Session::rtsKey(const KeyEvent& k) {
   Player me = Broodwar->self();
   const int vk = k.vk;
   const bool ctrl = k.ctrl, shift = k.shift, alt = k.alt;
+
+  // Moving the view yourself, or choosing an order, stops following (Space).
+  const bool movesView = vk == VK_LEFT || vk == VK_RIGHT || vk == VK_UP || vk == VK_DOWN || vk == VK_PRIOR ||
+                         vk == VK_NEXT || vk == VK_TAB || vk == VK_F8 || vk == 'B' || vk == VK_OEM_3 ||
+                         (vk == 'A' && !alt) || (vk == VK_HOME && ctrl) || (vk == 'M' && shift && !ctrl) ||
+                         (vk >= '2' && vk <= '5' && !ctrl);
+  if (movesView && follow_) {
+    follow_ = false;
+    ctx_.say("FOLLOW_OFF");
+  }
+
+  // ---- markers: 2 to 5 go, Ctrl+2 to 5 set (like Ctrl+Home for your base)
+  if (vk >= '2' && vk <= '5' && !alt && !shift) {
+    auto& m = markers_[static_cast<size_t>(vk - '2')];
+    const std::string n(1, static_cast<char>(vk));
+    if (ctrl) {
+      m = zoom_ ? cursor_ : squareCentre(squareX_, squareY_);
+      ctx_.audio.commandOk();
+      ctx_.say("MARKER_SET", {n, squareName(m.x / squareSize(), m.y / squareSize())});
+    } else if (!m.isValid()) {
+      ctx_.audio.error();
+      ctx_.say("MARKER_NONE", {n});
+    } else if (zoom_) {
+      target_ = nullptr;
+      setCursor(m, true, true);
+    } else {
+      setSquare(m.x / squareSize(), m.y / squareSize(), true);
+    }
+    return true;
+  }
 
   // ---- map
   if (vk == VK_LEFT || vk == VK_RIGHT || vk == VK_UP || vk == VK_DOWN) {
@@ -544,7 +601,16 @@ bool Session::rtsKey(const KeyEvent& k) {
         if (me) ctx_.say("SUPPLY_COUNT", {arg((me->supplyUsed() + 1) / 2), arg(me->supplyTotal() / 2)});
         return true;
       case 'V': sayHealth(); return true;
-      case VK_SPACE: speakSelection(); return true;
+      case VK_SPACE:
+        // Like SoundRTS: say who you command, go to them, and follow them.
+        speakSelection();
+        pruneSelection();
+        if (!selection_.empty()) {
+          follow_ = true;
+          lastFollowMs_ = 0;
+          followGroup();
+        }
+        return true;
       default: break;
     }
   }

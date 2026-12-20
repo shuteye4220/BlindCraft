@@ -100,6 +100,32 @@ class Session {
   void cycleLanguage();
   void writeMissingTranslations();
 
+  // ---- custom keys (KeyBindings.cpp), Sound RTS controls only
+  struct Binding {
+    int group;          // menu page
+    std::string label;  // already translated
+    uint32_t def;       // default KeyCombo code
+  };
+  std::vector<Binding> rtsBindings() const;
+  void loadKeyRemap();
+  void saveKeyRemap();
+  uint32_t physicalFor(uint32_t logical) const;  // the key that does this action now
+  void openKeyBindings(size_t page = 0, size_t item = 0);
+  bool captureKey(const KeyEvent& k);  // true while waiting for a new key
+  void applyRemap(KeyEvent& k) const;
+  std::map<uint32_t, uint32_t> remap_;  // key pressed -> the default key it acts as
+  bool capturing_ = false;
+  uint32_t captureFor_ = 0;
+  std::string captureLabel_;
+  size_t capturePage_ = 0, captureItem_ = 0;
+
+  // ---- following and markers (RtsControls.cpp)
+  bool follow_ = false;  // Space: the view follows who you command, like SoundRTS
+  uint64_t lastFollowMs_ = 0;
+  void followGroup();
+  std::array<BWAPI::TilePosition, 4> markers_{{BWAPI::TilePositions::Invalid, BWAPI::TilePositions::Invalid,
+                                               BWAPI::TilePositions::Invalid, BWAPI::TilePositions::Invalid}};
+
   // ---- unit numbers and build orders (Tracking.cpp)
   // Each of your units keeps a number for its type, like SoundRTS's
   // "zealot1": the lowest free one when it appears, so a new Zealot takes
