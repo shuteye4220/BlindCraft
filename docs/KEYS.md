@@ -95,6 +95,13 @@ and press Enter; they pair up nearest first, and a single commanded Templar
 pairs with your nearest other one. Dark Archon Meld works the same with Dark
 Templar.
 
+Workers of another race (a Mind Controlled SCV, Drone or Probe) are chosen
+with E like your own ("SCV 1"), mine with the autopilot, and build their own
+race's buildings: with an SCV commanded, A lists Terran buildings. Terran
+buildings need a Command Center first, so start with that, a Supply Depot or
+a Refinery. SCVs also have a Repair order: the Tab target, or the most
+damaged machine or Terran building on the square.
+
 Orders and buildings you can't make yet say why: "Siege Tank, 150 minerals,
 100 gas, needs a Machine Shop on this Factory", "needs a Factory", "needs
 Lurker Aspect researched", "not enough gas".

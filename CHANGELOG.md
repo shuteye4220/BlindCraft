@@ -2,6 +2,15 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.37
+
+- **Mind Controlled workers build their own race's buildings** even when
+  commanded together with yours: the build list now covers every kind of
+  worker you command (before, it picked one race).
+- **SCVs can repair**: a Repair order fixes the Tab target, or the most
+  damaged machine or Terran building on your square. Repairing SCVs are
+  left alone by the worker autopilot until you send them back to work.
+
 ## v0.1.0-alpha.36
 
 - **Archons and Dark Archons in one order**: Archon Warp and Dark Archon

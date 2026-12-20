@@ -187,6 +187,33 @@ Menu Session::actionMenu(const std::vector<Unit>& units) {
   addAll("ACTION_CLOAK", [](Unit u) { return u->canCloak(); }, [](Unit u) { return u->cloak(); }, "ORDER_DONE");
   addAll("ACTION_DECLOAK", [](Unit u) { return u->canDecloak(); }, [](Unit u) { return u->decloak(); }, "ORDER_DONE");
   addAll("ACTION_UNLOAD_ALL", [](Unit u) { return u->canUnloadAll(); }, [](Unit u) { return u->unloadAll(); }, "ORDER_DONE");
+  // ---- SCVs repair machines and Terran buildings (yours or an ally's)
+  if (any([](Unit u) { return u->getType() == UnitTypes::Terran_SCV; })) {
+    orders.items.push_back({ctx_.t("ACTION_REPAIR"), [this, units] {
+      std::vector<Unit> candidates;
+      if (target_ && target_->exists()) candidates.push_back(target_);
+      for (Unit u : rts_ && !zoom_ ? squareUnits(squareX_, squareY_) : d_.unitsOnTile(cursor_)) candidates.push_back(u);
+      // Most damaged first, after the Tab target.
+      std::stable_sort(candidates.begin() + (target_ && target_->exists() ? 1 : 0), candidates.end(),
+                       [](Unit a, Unit b) {
+                         return a->getHitPoints() * b->getType().maxHitPoints() <
+                                b->getHitPoints() * a->getType().maxHitPoints();
+                       });
+      for (Unit t : candidates) {
+        if (t->getHitPoints() >= t->getType().maxHitPoints()) continue;
+        int n = 0;
+        for (Unit u : units)
+          if (u->exists() && u->getType() == UnitTypes::Terran_SCV && u->canRepair(t) && u->repair(t)) ++n;
+        if (n > 0) {
+          noteManual(units, true);  // the autopilot leaves repairers alone until you send them back
+          reportResult(true, ctx_.t("REPAIRING", {arg(n), unitName(t)}));
+          return;
+        }
+      }
+      ctx_.audio.error();
+      ctx_.say("NOTHING_TO_REPAIR");
+    }});
+  }
   // ---- loading, like SoundRTS's load and unload orders
   const bool transports = any([](Unit u) { return u->getType().spaceProvided() > 0 && u->isCompleted(); });
   // Overlords carry nothing until Ventral Sacs is researched.
@@ -586,13 +613,15 @@ void Session::openBuildMenu() {
 MenuPage Session::buildPage() {
   Player me = Broodwar->self();
   if (!me) return {};
-  Race race = me->getRace();
+  // Every kind of worker you command (a Mind Controlled SCV or Drone
+  // builds its own race's buildings); with none, your race's worker.
+  std::set<int> workers;
   for (Unit u : selection_)
-    if (u->exists() && u->getType().isWorker()) race = u->getType().getRace();
-  const UnitType worker = race.getWorker();
+    if (u->exists() && u->getType().isWorker()) workers.insert(u->getType().getID());
+  if (workers.empty()) workers.insert(me->getRace().getWorker().getID());
   MenuPage page{ctx_.t("MENU_BUILD"), {}};
   for (UnitType t : UnitTypes::allUnitTypes()) {
-    if (t.whatBuilds().first != worker || !t.isBuilding() || t.isAddon() || t.isHero()) continue;
+    if (!workers.count(t.whatBuilds().first.getID()) || !t.isBuilding() || t.isAddon() || t.isHero()) continue;
     std::string label = d_.name(t) + ", " + d_.cost(t);
     if (!Broodwar->canMake(t)) label += ", " + whyUnavailable(t, nullptr);
     page.items.push_back({label, [this, t] {
