@@ -297,12 +297,21 @@ TilePosition Session::autoSpot(UnitType type, TilePosition around, Unit worker) 
   return TilePositions::Invalid;
 }
 
+// StarCraft keeps supply per race (a Mind Controlled Drone's units need Zerg
+// supply), so the helper looks after each race you have supply in.
 void Session::helperSupply() {
   Player me = Broodwar->self();
-  if (me->supplyTotal() >= 400) return;  // 200, the most StarCraft allows
+  for (Race r : {Races::Protoss, Races::Terran, Races::Zerg})
+    if (me->supplyTotal(r) > 0) helperSupplyFor(r);
+}
+
+void Session::helperSupplyFor(Race race) {
+  Player me = Broodwar->self();
+  if (me->supplyTotal(race) >= 400) return;  // 200, the most StarCraft allows
   int producers = 0, pending = 0;
   for (Unit u : me->getUnits()) {
     const UnitType t = u->getType();
+    if (t.getRace() != race) continue;
     if (u->isCompleted() && t.isBuilding() && (t.canProduce() || t.producesLarva())) ++producers;
     if (!u->isCompleted() && t.supplyProvided() > 0) pending += t.supplyProvided();
     if (t == UnitTypes::Zerg_Egg && u->getBuildType().supplyProvided() > 0) pending += u->getBuildType().supplyProvided();
@@ -311,32 +320,34 @@ void Session::helperSupply() {
   }
   // Supply counts in halves internally: keep 4 spare, plus 2 per producer.
   const int want = std::max(8, producers * 4);
-  const int spare = me->supplyTotal() - me->supplyUsed();
+  const int spare = me->supplyTotal(race) - me->supplyUsed(race);
   const bool low = spare + pending < want;
+  bool& warned = supplyWarned_[race.getID()];
+  uint64_t& lastBuild = lastSupplyBuildMs_[race.getID()];
   if (!low) {
-    supplyWarned_ = false;
+    warned = false;
     return;
   }
-  const UnitType provider = me->getRace().getSupplyProvider();
+  const UnitType provider = race.getSupplyProvider();
   const bool build = ctx_.config.getString("helper_supply", "off") == "build";
   if (!build || pending > 0) {
-    if (!supplyWarned_ && pending == 0) {
+    if (!warned && pending == 0) {
       ctx_.audio.alert(0);
-      ctx_.announce("SUPPLY_LOW_SOON", {arg((me->supplyUsed() + 1) / 2), arg(me->supplyTotal() / 2), d_.name(provider)});
+      ctx_.announce("SUPPLY_LOW_SOON", {arg((me->supplyUsed(race) + 1) / 2), arg(me->supplyTotal(race) / 2), d_.name(provider)});
     }
-    supplyWarned_ = true;
+    warned = true;
     return;
   }
-  if (ctx_.nowMs - lastSupplyBuildMs_ < 8000) return;
+  if (ctx_.nowMs - lastBuild < 8000) return;
   if (me->minerals() < provider.mineralPrice()) {
-    if (!supplyWarned_) ctx_.announce("SUPPLY_SAVING", {d_.name(provider)});
-    supplyWarned_ = true;
+    if (!warned) ctx_.announce("SUPPLY_SAVING", {d_.name(provider)});
+    warned = true;
     return;
   }
   // Build it at the main base (the start location's depot if it stands).
   Unit depot = nullptr;
   for (Unit u : me->getUnits())
-    if (u->isCompleted() && u->getType().isResourceDepot() &&
+    if (u->isCompleted() && u->getType().isResourceDepot() && u->getType().getRace() == race &&
         (!depot || u->getTilePosition().getApproxDistance(me->getStartLocation()) <
                        depot->getTilePosition().getApproxDistance(me->getStartLocation())))
       depot = u;
@@ -344,7 +355,7 @@ void Session::helperSupply() {
   if (provider == UnitTypes::Zerg_Overlord) {
     for (Unit u : me->getUnits())
       if (u->isCompleted() && u->getType().producesLarva() && !u->getLarva().empty() && u->train(provider)) {
-        lastSupplyBuildMs_ = ctx_.nowMs;
+        lastBuild = ctx_.nowMs;
         ctx_.announce("AUTO_SUPPLY", {d_.name(provider)});
         return;
       }
@@ -353,7 +364,7 @@ void Session::helperSupply() {
   Unit worker = nullptr;
   int bestD = INT_MAX;
   for (Unit w : me->getUnits()) {
-    if (!w->getType().isWorker() || !w->isCompleted() || manual_.count(w->getID())) continue;
+    if (w->getType() != race.getWorker() || !w->isCompleted() || manual_.count(w->getID())) continue;
     if (!w->isGatheringMinerals() || w->isCarryingMinerals()) continue;
     const int dist = w->getDistance(depot);
     if (dist < bestD) {
@@ -364,13 +375,13 @@ void Session::helperSupply() {
   if (!worker) return;
   const TilePosition spot = autoSpot(provider, depot->getTilePosition(), worker);
   if (!spot.isValid()) {
-    if (!supplyWarned_) ctx_.announce("SUPPLY_NO_ROOM", {d_.name(provider)});
-    supplyWarned_ = true;
+    if (!warned) ctx_.announce("SUPPLY_NO_ROOM", {d_.name(provider)});
+    warned = true;
     return;
   }
   if (worker->build(provider, spot)) {
     trackBuild(worker, provider, spot);
-    lastSupplyBuildMs_ = ctx_.nowMs;
+    lastBuild = ctx_.nowMs;
     const int s = squareSize();
     ctx_.announce("AUTO_SUPPLY_AT", {d_.name(provider), squareName(spot.x / s, spot.y / s)});
   }

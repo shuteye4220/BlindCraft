@@ -15,11 +15,19 @@ using namespace BWAPI;
 
 namespace bc {
 
+Race Session::buildRace() const {
+  const UnitType b = chosenBuilding();
+  if (b != UnitTypes::None) return b.getRace();
+  for (Unit u : selection_)
+    if (u->exists() && u->getType().isWorker()) return u->getType().getRace();
+  Player me = Broodwar->self();
+  return me ? me->getRace() : Races::None;
+}
+
 Session::BuildHere Session::buildHere(TilePosition p) const {
   if (!p.isValid() || !Broodwar->isExplored(p)) return BuildHere::Unexplored;
   if (!Broodwar->isBuildable(p, true)) return BuildHere::Blocked;
-  Player me = Broodwar->self();
-  const Race race = me ? me->getRace() : Races::None;
+  const Race race = buildRace();
   const bool creep = Broodwar->hasCreep(p);
   if (race == Races::Zerg) return creep ? BuildHere::Yes : BuildHere::NeedsCreep;
   if (race == Races::Protoss)
@@ -36,8 +44,7 @@ std::string Session::buildWord(TilePosition p) {
   lastBuildHere_ = now;
   switch (now) {
     case BuildHere::Yes: {
-      Player me = Broodwar->self();
-      const Race r = me ? me->getRace() : Races::None;
+      const Race r = buildRace();
       return ctx_.t(r == Races::Zerg ? "BUILD_CREEP" : r == Races::Protoss ? "BUILD_POWERED" : "BUILD_CAN");
     }
     case BuildHere::NeedsPower: return ctx_.t("BUILD_NO_POWER");
@@ -132,7 +139,7 @@ TilePosition Session::fitOnSquare(UnitType type, int sx, int sy, std::string* wh
 std::string Session::squareBuildNote(int sx, int sy) const {
   if (!ctx_.config.getBool("build_layer", true) || !Broodwar->self() || Broodwar->isReplay()) return {};
   std::string note;
-  const Race race = Broodwar->self()->getRace();
+  const Race race = buildRace();
   if (race == Races::Protoss || race == Races::Zerg) {
     const int n = readyTilesInSquare(sx, sy);
     if (n > 0) note = ctx_.t(race == Races::Protoss ? "SQUARE_POWERED" : "SQUARE_CREEP", {arg(n)});

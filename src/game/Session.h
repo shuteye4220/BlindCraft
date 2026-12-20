@@ -192,8 +192,9 @@ class Session {
   std::string battleList(const std::vector<BWAPI::Unit>& units) const;
   std::set<int> manual_;                    // workers the player sent somewhere themselves
   std::map<int, BWAPI::UnitType> keepTraining_;  // building id -> what it keeps making
-  bool supplyWarned_ = false;
-  uint64_t lastSupplyBuildMs_ = 0;
+  void helperSupplyFor(BWAPI::Race race);
+  std::map<int, bool> supplyWarned_;           // per race
+  std::map<int, uint64_t> lastSupplyBuildMs_;  // per race
   BWAPI::TilePosition rally_ = BWAPI::TilePositions::Invalid;
   struct Battle {
     int sx = 0, sy = 0;
@@ -211,6 +212,9 @@ class Session {
   // ---- where you can build (BuildLayer.cpp)
   enum class BuildHere { Yes, NeedsPower, NeedsCreep, OnCreep, Blocked, Unexplored };
   BuildHere buildHere(BWAPI::TilePosition p) const;
+  // Whose rules the building layer follows: the chosen building's race, else
+  // the commanded worker's (a Mind Controlled Drone builds on creep), else yours.
+  BWAPI::Race buildRace() const;
   // A word for the tile when its build status differs from the last tile's.
   std::string buildWord(BWAPI::TilePosition p);
   void buildChime(BWAPI::TilePosition p);

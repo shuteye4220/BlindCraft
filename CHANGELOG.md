@@ -2,6 +2,17 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.38
+
+- **Mind Controlled Drones and Zerg buildings**: the building layer follows
+  the race of the building or worker you've chosen (creep for Zerg, power
+  for Protoss), not only your own race.
+- **Supply per race**: StarCraft keeps Zerg, Terran and Protoss supply apart.
+  C reports each race you have supply in; unavailable units and "every
+  larva" orders check the right race's supply and say which is short; the
+  supply helper builds an Overlord, Supply Depot or Pylon for each race
+  that's running low.
+
 ## v0.1.0-alpha.37
 
 - **Mind Controlled workers build their own race's buildings** even when

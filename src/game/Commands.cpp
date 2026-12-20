@@ -683,7 +683,8 @@ void Session::train(UnitType type) {
       ctx_.say("NEED_GAS", {arg(type.gasPrice() - me->gas())});
       return;
     }
-    if (type.supplyRequired() > 0 && me->supplyUsed() + type.supplyRequired() > me->supplyTotal()) {
+    if (type.supplyRequired() > 0 &&
+        me->supplyUsed(type.getRace()) + type.supplyRequired() > me->supplyTotal(type.getRace())) {
       ctx_.say("NEED_SUPPLY");
       return;
     }
@@ -788,8 +789,11 @@ std::string Session::whyUnavailable(UnitType t, Unit producer) const {
     why.push_back(ctx_.t("NEEDS_RESEARCH", {d_.name(t.requiredTech())}));
   if (me->minerals() < t.mineralPrice()) why.push_back(ctx_.t("NOT_ENOUGH_MINERALS_SHORT"));
   if (me->gas() < t.gasPrice()) why.push_back(ctx_.t("NOT_ENOUGH_GAS_SHORT"));
-  if (t.supplyRequired() > 0 && me->supplyUsed() + t.supplyRequired() > me->supplyTotal())
-    why.push_back(ctx_.t("NOT_ENOUGH_SUPPLY_SHORT"));
+  // Supply is kept per race: Zerg units need Zerg supply, even for a Protoss player.
+  if (t.supplyRequired() > 0 && me->supplyUsed(t.getRace()) + t.supplyRequired() > me->supplyTotal(t.getRace()))
+    why.push_back(me->getRace() == t.getRace() ? ctx_.t("NOT_ENOUGH_SUPPLY_SHORT")
+                                               : ctx_.t("NOT_ENOUGH_RACE_SUPPLY", {d_.name(t.getRace()),
+                                                                                  d_.name(t.getRace().getSupplyProvider())}));
   if (why.empty()) return ctx_.t("UNAVAILABLE");
   std::string out;
   for (const auto& w : why) out += (out.empty() ? "" : ", ") + w;
@@ -835,7 +839,8 @@ void Session::trainFromLarvae(UnitType type, int count) {
   int afford = count;
   if (type.mineralPrice() > 0) afford = std::min(afford, me->minerals() / type.mineralPrice());
   if (type.gasPrice() > 0) afford = std::min(afford, me->gas() / type.gasPrice());
-  if (eggSupply > 0) afford = std::min(afford, (me->supplyTotal() - me->supplyUsed()) / eggSupply);
+  if (eggSupply > 0)
+    afford = std::min(afford, (me->supplyTotal(type.getRace()) - me->supplyUsed(type.getRace())) / eggSupply);
   const auto larvae = freeLarvae();
   int n = 0;
   for (Unit l : larvae) {

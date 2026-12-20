@@ -835,3 +835,4 @@ ARCHON_CANT=These {0}s can't merge right now
 ACTION_REPAIR=Repair the target, or the most damaged machine or building on this square
 REPAIRING={0} repairing {1}
 NOTHING_TO_REPAIR=Nothing here an SCV can repair: it fixes damaged machines and Terran buildings
+NOT_ENOUGH_RACE_SUPPLY=not enough {0} supply: {0} units need {0} supply, from a {1}

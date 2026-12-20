@@ -614,7 +614,19 @@ bool Session::rtsKey(const KeyEvent& k) {
       case 'Z': if (me) ctx_.say("MINERALS_COUNT", {arg(me->minerals())}); return true;
       case 'X': if (me) ctx_.say("GAS_COUNT", {arg(me->gas())}); return true;
       case 'C':
-        if (me) ctx_.say("SUPPLY_COUNT", {arg((me->supplyUsed() + 1) / 2), arg(me->supplyTotal() / 2)});
+        if (me) {
+          // Each race has its own supply; say all that you have.
+          std::string text;
+          for (Race r : {me->getRace(), Races::Protoss, Races::Terran, Races::Zerg}) {
+            if (me->supplyTotal(r) == 0 && me->supplyUsed(r) == 0) continue;
+            if (text.find(d_.name(r)) != std::string::npos) continue;
+            const std::string one = ctx_.t("SUPPLY_COUNT", {arg((me->supplyUsed(r) + 1) / 2), arg(me->supplyTotal(r) / 2)});
+            text += (text.empty() ? "" : ". ") + d_.name(r) + " " + one;
+          }
+          if (text.find(". ") == std::string::npos)  // only one race: as before
+            text = ctx_.t("SUPPLY_COUNT", {arg((me->supplyUsed() + 1) / 2), arg(me->supplyTotal() / 2)});
+          ctx_.sayText(text);
+        }
         return true;
       case 'V': sayHealth(); return true;
       case VK_SPACE:

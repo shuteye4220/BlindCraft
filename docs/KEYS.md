@@ -99,7 +99,15 @@ Workers of another race (a Mind Controlled SCV, Drone or Probe) are chosen
 with E like your own ("SCV 1"), mine with the autopilot, and build their own
 race's buildings: with an SCV commanded, A lists Terran buildings. Terran
 buildings need a Command Center first, so start with that, a Supply Depot or
-a Refinery. SCVs also have a Repair order: the Tab target, or the most
+a Refinery. A Mind Controlled Drone builds Zerg buildings the same way: start with a
+Hatchery (or an Extractor), since every other Zerg building needs creep; the
+building chimes and words follow the race of the building or worker you've
+chosen, so they talk about creep while you place Zerg buildings. StarCraft
+keeps supply separately for each race: Zerg units need Zerg supply (from
+Overlords and Hatcheries) and Terran units need Terran supply (Supply Depots
+and Command Centers). C gives each race's supply when you have more than
+one, unavailable units say which race's supply is short, and the supply
+helper looks after every race you have supply in. SCVs also have a Repair order: the Tab target, or the most
 damaged machine or Terran building on the square.
 
 Orders and buildings you can't make yet say why: "Siege Tank, 150 minerals,
