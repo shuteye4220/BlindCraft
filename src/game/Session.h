@@ -119,6 +119,9 @@ class Session {
   std::string captureLabel_;
   size_t capturePage_ = 0, captureItem_ = 0;
 
+  // Where a unit really is: a loaded unit is where its transport is.
+  static BWAPI::TilePosition placeOf(BWAPI::Unit u);
+
   // ---- following and markers (RtsControls.cpp)
   bool follow_ = false;  // Space: the view follows who you command, like SoundRTS
   uint64_t lastFollowMs_ = 0;

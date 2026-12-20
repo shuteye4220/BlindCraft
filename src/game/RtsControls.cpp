@@ -39,6 +39,14 @@ std::string orderName(const std::string& label) { return label.substr(0, label.f
 
 }  // namespace
 
+TilePosition Session::placeOf(Unit u) {
+  if (u->isLoaded()) {
+    Unit t = u->getTransport();
+    if (t && t->exists()) return t->getTilePosition();
+  }
+  return u->getTilePosition();
+}
+
 // ------------------------------------------------------------------ squares
 
 int Session::squareSize() const {
@@ -68,9 +76,14 @@ std::string Session::squareName(int sx, int sy) const {
 std::vector<Unit> Session::squareUnits(int sx, int sy) const {
   const int s = squareSize();
   std::vector<Unit> out;
+  Player me = Broodwar->self();
   for (Unit u : Broodwar->getAllUnits()) {
-    if (!u->exists() || !u->isVisible() || isClutter(u->getType())) continue;
-    const TilePosition p = u->getTilePosition();
+    if (!u->exists() || isClutter(u->getType())) continue;
+    // Your own units inside a transport count on the transport's square.
+    const bool ownLoaded = u->isLoaded() && u->getPlayer() == me;
+    if (!u->isVisible() && !ownLoaded) continue;
+    if (u->isLoaded() && !ownLoaded) continue;
+    const TilePosition p = placeOf(u);
     // Buildings count where their centre is.
     const int cx = p.x + u->getType().tileWidth() / 2, cy = p.y + u->getType().tileHeight() / 2;
     if (cx / s == sx && cy / s == sy) out.push_back(u);
@@ -221,6 +234,8 @@ void Session::cycleTarget(int dir, bool usefulOnly) {
     if (u->getPlayer() == me) return u->getType().isBuilding() ? 3 : 4;
     return 2;
   };
+  // Units inside a transport can't be targeted; the transport can.
+  units.erase(std::remove_if(units.begin(), units.end(), [](Unit u) { return u->isLoaded(); }), units.end());
   if (usefulOnly)
     units.erase(std::remove_if(units.begin(), units.end(), [&](Unit u) { return rank(u) > 1; }), units.end());
   std::stable_sort(units.begin(), units.end(), [&](Unit a, Unit b) {
@@ -333,7 +348,7 @@ void Session::controlOne(int dir, const std::string& key, const UnitPred& pred, 
   selection_ = {u};
   ctx_.audio.select();
   voiceWhat(u);
-  const TilePosition p = u->getTilePosition();
+  const TilePosition p = placeOf(u);
   const int s = squareSize();
   std::string text = unitName(u);
   const std::string st = d_.status(u);
@@ -515,7 +530,7 @@ void Session::followGroup() {
     follow_ = false;
     return;
   }
-  const TilePosition p = selection_.front()->getTilePosition();
+  const TilePosition p = placeOf(selection_.front());
   if (zoom_) {
     if (p != cursor_) {
       cursor_ = p;

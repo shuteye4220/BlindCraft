@@ -789,3 +789,10 @@ KB_PAUSE=Pause
 KB_SPEECH=Next speech output
 KB_LANGUAGE=Next language
 KB_SOUNDS=BlindCraft sounds on or off
+
+# ---- units inside transports
+STATUS_IN=in {0}
+STATUS_LOADED=inside a transport
+STATUS_CARRYING=carrying {0}
+ACTION_UNLOAD_FROM=Unload from {0}
+UNLOADING=Unloading {0}

@@ -81,6 +81,17 @@ std::string Describer::health(Unit u) const {
 }
 
 std::string Describer::status(Unit u) const {
+  // Inside a Bunker, Dropship, Shuttle or Overlord: say which.
+  if (u->isLoaded()) {
+    Unit t = u->getTransport();
+    if (!t) return ctx_.t("STATUS_LOADED");
+    std::string carrier = name(t->getType());
+    if (numberOf && t->getPlayer() == u->getPlayer()) {
+      const int n = numberOf(t);
+      if (n > 0) carrier += " " + std::to_string(n);
+    }
+    return ctx_.t("STATUS_IN", {carrier});
+  }
   if (!u->isCompleted() || u->isBeingConstructed()) {
     const int total = u->getType().buildTime();
     const int left = u->getRemainingBuildTime();
@@ -109,6 +120,10 @@ std::string Describer::status(Unit u) const {
   if (u->isPatrolling()) return ctx_.t("STATUS_PATROLLING");
   if (u->isHoldingPosition()) return ctx_.t("STATUS_HOLDING");
   if (u->isMoving()) return ctx_.t("STATUS_MOVING");
+  if (u->getType().spaceProvided() > 0 && u->getPlayer() == Broodwar->self()) {
+    const int n = static_cast<int>(u->getLoadedUnits().size());
+    if (n > 0) return ctx_.t("STATUS_CARRYING", {arg(n)});
+  }
   if (u->getType().isBuilding()) return {};
   if (u->isIdle()) return ctx_.t("STATUS_IDLE");
   return {};

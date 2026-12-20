@@ -139,6 +139,20 @@ Menu Session::actionMenu(const std::vector<Unit>& units) {
   // ---- page 1: orders that apply to the whole selection
   MenuPage orders{ctx_.t("PAGE_ORDERS"), {}};
   auto any = [&](auto pred) { return std::any_of(units.begin(), units.end(), pred); };
+  // Units inside a Bunker or transport: let them out (the transport does it).
+  std::map<Unit, int> inside;
+  for (Unit u : units)
+    if (u->isLoaded() && u->getTransport()) ++inside[u->getTransport()];
+  for (const auto& in : inside) {
+    Unit t = in.first;
+    orders.items.push_back({ctx_.t("ACTION_UNLOAD_FROM", {unitName(t)}),
+                            [this, units, t] {
+                              int n = 0;
+                              for (Unit u : units)
+                                if (u->exists() && u->isLoaded() && u->getTransport() == t && t->unload(u)) ++n;
+                              reportResult(n > 0, ctx_.t("UNLOADING", {arg(n)}));
+                            }});
+  }
   const bool mobile = any([](Unit u) { return !u->getType().isBuilding() || u->isLifted(); });
   if (mobile) {
     orders.items.push_back({ctx_.t("ACTION_MOVE"), [this] { command('M', false); }});

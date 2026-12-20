@@ -2,6 +2,14 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.32
+
+- **Units inside Bunkers and transports say so**: "Marine 3, in Bunker 1,
+  c4". They stay in the lists, count on their transport's square, and A
+  offers "Unload from Bunker 1" when you command them. Bunkers and
+  transports say how many they're carrying. Tab no longer lands on units
+  inside a transport.
+
 ## v0.1.0-alpha.31
 
 - **Comsat Station and Nuclear Silo can be chosen with W.** W only listed

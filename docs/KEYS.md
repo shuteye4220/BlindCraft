@@ -67,6 +67,12 @@ the lowest free number, so if Zealot 2 dies the next Zealot becomes Zealot 2.
 Siege Tanks keep theirs in both modes; a unit that morphs (Hydralisk into
 Lurker, Drone into a building) gets a number of its new type.
 
+Units inside a Bunker, Dropship, Shuttle or Overlord stay in the lists and
+say where they are ("Marine 3, in Bunker 1, c4"); they count as being on
+their transport's square. With one commanded, A offers "Unload from Bunker
+1". Transports say how many they carry. Tab skips units inside transports,
+since only the transport can be targeted.
+
 "One by one" keys pick a single unit and step to the next each press
 (Shift goes back), in number order; they say the unit and its number, what
 it's doing and, when it's not on your square, which square it's on.
