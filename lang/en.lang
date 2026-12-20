@@ -824,3 +824,9 @@ NEEDS_VENTRAL_SACS=needs Ventral Sacs, an upgrade at a Lair or Hive
 OVERLORD_NEEDS_SACS=Overlords can't carry units until Ventral Sacs is researched. Command a Lair or Hive with W and choose Ventral Sacs with A.
 TRANSPORT_CARRYING={0} now carrying {1}
 TRANSPORT_EMPTY={0} is empty
+
+# ---- archons
+ARCHONS_MERGING=Merging into {0}
+ARCHON_LEFT_OVER={0} left without a partner
+ARCHON_NO_PARTNER=No other {0} of yours to merge with
+ARCHON_CANT=These {0}s can't merge right now

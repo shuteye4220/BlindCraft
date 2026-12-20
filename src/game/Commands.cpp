@@ -383,6 +383,60 @@ void Session::useTech(TechType tech) {
   pruneSelection();
   auto units = commandUnits();
   const Position pos = tileCentre(cursor_);
+  // Archons: pair the commanded Templars with each other (nearest first),
+  // or one commanded Templar with the nearest other of yours.
+  if (tech == TechTypes::Archon_Warp || tech == TechTypes::Dark_Archon_Meld) {
+    const UnitType kind = tech == TechTypes::Archon_Warp ? UnitTypes::Protoss_High_Templar
+                                                         : UnitTypes::Protoss_Dark_Templar;
+    std::vector<Unit> pool;
+    for (Unit u : units)
+      if (u->exists() && u->getType() == kind && u->isCompleted()) pool.push_back(u);
+    if (pool.size() == 1 && Broodwar->self()) {
+      Unit partner = nullptr;
+      int bestD = INT_MAX;
+      for (Unit o : Broodwar->self()->getUnits()) {
+        if (o == pool[0] || o->getType() != kind || !o->isCompleted() || o->isLoaded()) continue;
+        const int d = o->getDistance(pool[0]);
+        if (d < bestD) {
+          bestD = d;
+          partner = o;
+        }
+      }
+      if (partner) pool.push_back(partner);
+    }
+    int merging = 0;
+    std::vector<bool> used(pool.size(), false);
+    for (size_t i = 0; i < pool.size(); ++i) {
+      if (used[i]) continue;
+      size_t best = pool.size();
+      int bestD = INT_MAX;
+      for (size_t j = i + 1; j < pool.size(); ++j) {
+        if (used[j] || !pool[i]->canUseTechUnit(tech, pool[j])) continue;
+        const int d = pool[i]->getDistance(pool[j]);
+        if (d < bestD) {
+          bestD = d;
+          best = j;
+        }
+      }
+      if (best == pool.size()) continue;
+      if (pool[i]->useTech(tech, pool[best])) {
+        used[i] = used[best] = true;
+        ++merging;
+      }
+    }
+    const int left = static_cast<int>(std::count(used.begin(), used.end(), false));
+    if (merging == 0) {
+      ctx_.audio.error();
+      ctx_.say(pool.size() < 2 ? "ARCHON_NO_PARTNER" : "ARCHON_CANT", {d_.name(kind)});
+      return;
+    }
+    voiceYes();
+    const UnitType result = tech == TechTypes::Archon_Warp ? UnitTypes::Protoss_Archon : UnitTypes::Protoss_Dark_Archon;
+    std::string text = ctx_.t("ARCHONS_MERGING", {d_.counted(result, merging)});
+    if (left > 0) text += " " + ctx_.t("ARCHON_LEFT_OVER", {d_.counted(kind, left)});
+    ctx_.sayText(text);
+    return;
+  }
   if (!tech.targetsPosition() && !tech.targetsUnit()) {
     int n = 0;
     for (Unit u : units)
@@ -402,10 +456,26 @@ void Session::useTech(TechType tech) {
     return;
   }
   if (tech.targetsUnit()) {
-    for (Unit target : d_.unitsOnTile(cursor_)) {
-      if (caster->canUseTechUnit(tech, target)) {
+    // The Tab target first, then the tile you're on, then (on a square)
+    // anything on the square: enemies first, nearest the caster.
+    std::vector<Unit> candidates;
+    if (target_ && target_->exists()) candidates.push_back(target_);
+    for (Unit u : d_.unitsOnTile(cursor_)) candidates.push_back(u);
+    if (rts_ && !zoom_) {
+      auto sq = squareUnits(squareX_, squareY_);
+      Player me = Broodwar->self();
+      std::stable_sort(sq.begin(), sq.end(), [&](Unit a, Unit b) {
+        const bool ea = me && a->getPlayer() && a->getPlayer()->isEnemy(me);
+        const bool eb = me && b->getPlayer() && b->getPlayer()->isEnemy(me);
+        if (ea != eb) return ea;
+        return a->getDistance(caster) < b->getDistance(caster);
+      });
+      candidates.insert(candidates.end(), sq.begin(), sq.end());
+    }
+    for (Unit target : candidates) {
+      if (target != caster && caster->canUseTechUnit(tech, target)) {
         reportResult(caster->useTech(tech, target),
-                     ctx_.t("TECH_ON_UNIT", {d_.name(tech), d_.name(target->getType())}));
+                     ctx_.t("TECH_ON_UNIT", {d_.name(tech), d_.unitLine(target, false).substr(0, d_.unitLine(target, false).find(", "))}));
         return;
       }
     }

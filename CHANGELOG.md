@@ -2,6 +2,15 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.36
+
+- **Archons and Dark Archons in one order**: Archon Warp and Dark Archon
+  Meld pair the commanded Templars nearest first (or one with your nearest
+  other), and say how many are merging and who's left without a partner.
+- **Spells aimed at a unit use your Tab target**, then the tile you're on,
+  then anything suitable on your square. Before, they only looked at the
+  exact tile, which in Sound RTS controls was the middle of the square.
+
 ## v0.1.0-alpha.35
 
 - **Overlords as transports**: until Ventral Sacs is researched, their load

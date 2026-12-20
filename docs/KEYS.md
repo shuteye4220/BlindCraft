@@ -87,6 +87,14 @@ hear when one fills or empties ("Overlord 2 now carrying 4", "Dropship 1 is
 empty"). Overlords can only carry units once Ventral Sacs is researched (at
 a Lair or Hive); until then their load orders say so.
 
+Spells aimed at a unit (Lockdown, Defensive Matrix, Feedback...) go to your
+Tab target; with none, to something on the tile you're on, then to
+something suitable on your square, enemies first. Archons: command your High
+Templar (Y, or Ctrl+Shift+Y for High Templar only), choose Archon Warp with A
+and press Enter; they pair up nearest first, and a single commanded Templar
+pairs with your nearest other one. Dark Archon Meld works the same with Dark
+Templar.
+
 Orders and buildings you can't make yet say why: "Siege Tank, 150 minerals,
 100 gas, needs a Machine Shop on this Factory", "needs a Factory", "needs
 Lurker Aspect researched", "not enough gas".
