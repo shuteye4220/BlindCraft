@@ -80,7 +80,31 @@ std::string Describer::health(Unit u) const {
   return s;
 }
 
+namespace {
+// Space used inside a transport.
+int spaceUsed(Unit t) {
+  int used = 0;
+  for (Unit p : t->getLoadedUnits()) used += p->getType().spaceRequired();
+  return used;
+}
+}  // namespace
+
 std::string Describer::status(Unit u) const {
+  std::string s = baseStatus(u);
+  // Transports and Bunkers of yours: what they hold and how much room is left.
+  const UnitType t = u->getType();
+  if (t.spaceProvided() > 0 && u->getPlayer() == Broodwar->self() && u->isCompleted()) {
+    if (t == UnitTypes::Zerg_Overlord && Broodwar->self()->getUpgradeLevel(UpgradeTypes::Ventral_Sacs) == 0)
+      return s;  // can't carry anything yet; the load orders say why
+    const int n = static_cast<int>(u->getLoadedUnits().size());
+    const int room = t.spaceProvided() - spaceUsed(u);
+    const std::string c = n > 0 ? ctx_.t("STATUS_CARRYING_ROOM", {arg(n), arg(room)}) : ctx_.t("STATUS_EMPTY_ROOM", {arg(room)});
+    s = s.empty() ? c : s + ", " + c;
+  }
+  return s;
+}
+
+std::string Describer::baseStatus(Unit u) const {
   // Inside a Bunker, Dropship, Shuttle or Overlord: say which.
   if (u->isLoaded()) {
     Unit t = u->getTransport();
@@ -123,10 +147,6 @@ std::string Describer::status(Unit u) const {
   if (u->getType().producesLarva() && u->getPlayer() == Broodwar->self()) {
     const int n = static_cast<int>(u->getLarva().size());
     return n == 1 ? ctx_.t("STATUS_ONE_LARVA") : ctx_.t("STATUS_LARVAE", {arg(n)});
-  }
-  if (u->getType().spaceProvided() > 0 && u->getPlayer() == Broodwar->self()) {
-    const int n = static_cast<int>(u->getLoadedUnits().size());
-    if (n > 0) return ctx_.t("STATUS_CARRYING", {arg(n)});
   }
   if (u->getType().isBuilding()) return {};
   if (u->isIdle()) return ctx_.t("STATUS_IDLE");

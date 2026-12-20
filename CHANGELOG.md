@@ -2,6 +2,15 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.35
+
+- **Overlords as transports**: until Ventral Sacs is researched, their load
+  orders say "needs Ventral Sacs, an upgrade at a Lair or Hive" instead of
+  silently failing.
+- **Transport messages for all transports and Bunkers**: they say what they
+  carry and how much room is left alongside what they're doing, and you
+  hear when one fills or empties.
+
 ## v0.1.0-alpha.34
 
 - **Larvae**: Hatcheries, Lairs and Hives say how many larvae they have, and

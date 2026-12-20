@@ -189,7 +189,15 @@ Menu Session::actionMenu(const std::vector<Unit>& units) {
   addAll("ACTION_UNLOAD_ALL", [](Unit u) { return u->canUnloadAll(); }, [](Unit u) { return u->unloadAll(); }, "ORDER_DONE");
   // ---- loading, like SoundRTS's load and unload orders
   const bool transports = any([](Unit u) { return u->getType().spaceProvided() > 0 && u->isCompleted(); });
-  if (transports) {
+  // Overlords carry nothing until Ventral Sacs is researched.
+  const bool noSacs = Broodwar->self() && Broodwar->self()->getUpgradeLevel(UpgradeTypes::Ventral_Sacs) == 0 &&
+                      !any([](Unit u) { return u->getType().spaceProvided() > 0 && u->getType() != UnitTypes::Zerg_Overlord; });
+  if (transports && noSacs) {
+    orders.items.push_back({ctx_.t("ACTION_LOAD_HERE") + ", " + ctx_.t("NEEDS_VENTRAL_SACS"), [this] {
+      ctx_.audio.error();
+      ctx_.say("OVERLORD_NEEDS_SACS");
+    }});
+  } else if (transports) {
     // Pick up your units on the square (or just the Tab target, if it's yours).
     orders.items.push_back({ctx_.t("ACTION_LOAD_HERE"), [this, units] {
       std::vector<Unit> wanted;

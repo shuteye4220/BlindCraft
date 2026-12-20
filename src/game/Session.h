@@ -163,6 +163,8 @@ class Session {
   bool hasBuildJob(int workerId) const;
   void workerReport();
   std::map<int, int> gasHome_;  // worker id -> the refinery it works
+  std::map<int, int> carried_;  // transport id -> how many it held last second
+  void checkTransports();
 
   // ---- optional helpers (Helpers.cpp), all off unless switched on
   bool helperOn(const char* name) const;

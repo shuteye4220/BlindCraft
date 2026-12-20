@@ -172,4 +172,23 @@ void Session::workerReport() {
   ctx_.sayText(text);
 }
 
+// Once a second: say when one of your transports or Bunkers fills up or
+// empties, so loading and unloading are heard as they happen.
+void Session::checkTransports() {
+  Player me = Broodwar->self();
+  if (!me) return;
+  std::map<int, int> now;
+  for (Unit t : me->getUnits()) {
+    if (!t->isCompleted() || t->getType().spaceProvided() == 0) continue;
+    const int n = static_cast<int>(t->getLoadedUnits().size());
+    now[t->getID()] = n;
+    auto it = carried_.find(t->getID());
+    const int before = it == carried_.end() ? 0 : it->second;
+    if (n == before) continue;
+    if (n == 0) ctx_.announce("TRANSPORT_EMPTY", {unitName(t)});
+    else ctx_.announce("TRANSPORT_CARRYING", {unitName(t), arg(n)});
+  }
+  carried_ = std::move(now);
+}
+
 } // namespace bc

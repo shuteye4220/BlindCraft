@@ -81,6 +81,12 @@ once, like selecting several larvae in StarCraft, as many as you can pay
 for, from the Hatcheries you command first. Enter on the single "Drone"
 order again and again works too, one larva each time.
 
+Transports and Bunkers say what they hold and how much room is left, even
+while moving ("Dropship 1, moving, carrying 2, room for 4 more"), and you
+hear when one fills or empties ("Overlord 2 now carrying 4", "Dropship 1 is
+empty"). Overlords can only carry units once Ventral Sacs is researched (at
+a Lair or Hive); until then their load orders say so.
+
 Orders and buildings you can't make yet say why: "Siege Tank, 150 minerals,
 100 gas, needs a Machine Shop on this Factory", "needs a Factory", "needs
 Lurker Aspect researched", "not enough gas".

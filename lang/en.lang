@@ -793,7 +793,6 @@ KB_SOUNDS=BlindCraft sounds on or off
 # ---- units inside transports
 STATUS_IN=in {0}
 STATUS_LOADED=inside a transport
-STATUS_CARRYING=carrying {0}
 ACTION_UNLOAD_FROM=Unload from {0}
 UNLOADING=Unloading {0}
 ACTION_LOAD_HERE=Load your units on this square (zoomed in: this tile), or the target
@@ -819,3 +818,9 @@ ONE_LARVA_FREE=1 larva free
 EVERY_LARVA_ITEM={0} on every larva, {1} free
 LARVAE_STARTED={0} larvae morphing into {1}
 LARVAE_LEFT_UNPAID={0} larvae left: not enough to pay for more
+STATUS_CARRYING_ROOM=carrying {0}, room for {1} more
+STATUS_EMPTY_ROOM=empty, room for {0}
+NEEDS_VENTRAL_SACS=needs Ventral Sacs, an upgrade at a Lair or Hive
+OVERLORD_NEEDS_SACS=Overlords can't carry units until Ventral Sacs is researched. Command a Lair or Hive with W and choose Ventral Sacs with A.
+TRANSPORT_CARRYING={0} now carrying {1}
+TRANSPORT_EMPTY={0} is empty
