@@ -2,6 +2,18 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.33
+
+- **Loading and unloading as separate orders**, like SoundRTS: transports
+  and Bunkers can load your units on the square (or the target); flying
+  transports can fly to a square and unload everyone there; soldiers can
+  get into the target transport or Bunker, or the nearest with room.
+- **Unavailable units and buildings say why**: "needs a Machine Shop on this
+  Factory", "needs a Factory", "needs ... researched", not enough minerals,
+  gas or supply. (Siege Tanks come from a Factory with a Machine Shop
+  add-on; the Armory is a separate building for Goliaths and vehicle
+  upgrades.)
+
 ## v0.1.0-alpha.32
 
 - **Units inside Bunkers and transports say so**: "Marine 3, in Bunker 1,

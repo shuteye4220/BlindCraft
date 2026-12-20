@@ -67,6 +67,17 @@ the lowest free number, so if Zealot 2 dies the next Zealot becomes Zealot 2.
 Siege Tanks keep theirs in both modes; a unit that morphs (Hydralisk into
 Lurker, Drone into a building) gets a number of its new type.
 
+Loading and unloading are orders (A, then Enter). With a Dropship, Shuttle,
+Overlord or Bunker commanded: "Load your units on this square" (or just the
+Tab target), "Unload all where it is", and for flying transports "Fly to
+this square and unload everyone there". With soldiers commanded: "Get in a
+transport or Bunker" boards the Tab target, or the nearest of yours with
+room within about three squares.
+
+Orders and buildings you can't make yet say why: "Siege Tank, 150 minerals,
+100 gas, needs a Machine Shop on this Factory", "needs a Factory", "needs
+Lurker Aspect researched", "not enough gas".
+
 Units inside a Bunker, Dropship, Shuttle or Overlord stay in the lists and
 say where they are ("Marine 3, in Bunker 1, c4"); they count as being on
 their transport's square. With one commanded, A offers "Unload from Bunker

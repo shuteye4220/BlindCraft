@@ -77,6 +77,11 @@ class Session {
   // ---- commands & menus (Commands.cpp)
   void command(char which, bool queue);
   void openActionMenu();
+  // Why `t` can't be made right now ("needs a Machine Shop on this Factory,
+  // not enough gas"), or "" if it can. `producer` may be null.
+  std::string whyUnavailable(BWAPI::UnitType t, BWAPI::Unit producer) const;
+  // Transports: a transport or Bunker of yours with room for `u`, nearest first.
+  BWAPI::Unit transportFor(BWAPI::Unit u) const;
   Menu actionMenu(const std::vector<BWAPI::Unit>& units);
   void openBuildMenu();
   MenuPage buildPage();

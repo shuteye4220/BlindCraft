@@ -187,6 +187,64 @@ Menu Session::actionMenu(const std::vector<Unit>& units) {
   addAll("ACTION_CLOAK", [](Unit u) { return u->canCloak(); }, [](Unit u) { return u->cloak(); }, "ORDER_DONE");
   addAll("ACTION_DECLOAK", [](Unit u) { return u->canDecloak(); }, [](Unit u) { return u->decloak(); }, "ORDER_DONE");
   addAll("ACTION_UNLOAD_ALL", [](Unit u) { return u->canUnloadAll(); }, [](Unit u) { return u->unloadAll(); }, "ORDER_DONE");
+  // ---- loading, like SoundRTS's load and unload orders
+  const bool transports = any([](Unit u) { return u->getType().spaceProvided() > 0 && u->isCompleted(); });
+  if (transports) {
+    // Pick up your units on the square (or just the Tab target, if it's yours).
+    orders.items.push_back({ctx_.t("ACTION_LOAD_HERE"), [this, units] {
+      std::vector<Unit> wanted;
+      if (target_ && target_->exists() && target_->getPlayer() == Broodwar->self()) wanted.push_back(target_);
+      else wanted = rts_ && !zoom_ ? squareUnits(squareX_, squareY_) : d_.unitsOnTile(cursor_);
+      int n = 0;
+      for (Unit t : units) {
+        if (!t->exists() || t->getType().spaceProvided() == 0) continue;
+        bool first = true;
+        for (Unit u : wanted) {
+          if (u == t || u->isLoaded() || u->getPlayer() != Broodwar->self() || !t->canLoad(u)) continue;
+          if (t->load(u, !first)) {
+            ++n;
+            first = false;
+          }
+        }
+      }
+      reportResult(n > 0, ctx_.t("LOADING", {arg(n)}));
+    }});
+    // Flying transports: go to the square (or target) and let everyone out there.
+    if (any([](Unit u) { return u->getType().spaceProvided() > 0 && u->getType().isFlyer(); })) {
+      orders.items.push_back({ctx_.t("ACTION_UNLOAD_THERE"), [this, units] {
+        const Position at = tileCentre(target_ && target_->exists() ? target_->getTilePosition() : cursor_);
+        int n = 0;
+        for (Unit t : units)
+          if (t->exists() && t->getType().isFlyer() && !t->getLoadedUnits().empty() && t->unloadAll(at)) ++n;
+        reportResult(n > 0, ctx_.t("UNLOADING_THERE", {d_.where(cursor_)}));
+      }});
+    }
+  }
+  const bool passengers = any([](Unit u) {
+    return !u->isLoaded() && !u->getType().isBuilding() && !u->getType().isFlyer() && u->getType().spaceRequired() <= 8;
+  });
+  if (passengers) {
+    orders.items.push_back({ctx_.t("ACTION_GET_IN"), [this, units] {
+      int n = 0;
+      std::string into;
+      for (Unit u : units) {
+        if (!u->exists() || u->isLoaded()) continue;
+        Unit t = (target_ && target_->exists() && target_->getPlayer() == Broodwar->self() &&
+                  target_->getType().spaceProvided() > 0 && target_->canLoad(u))
+                     ? target_
+                     : transportFor(u);
+        if (t && u->rightClick(t)) {
+          ++n;
+          into = unitName(t);
+        }
+      }
+      if (n > 0) reportResult(true, ctx_.t("GETTING_IN", {arg(n), into}));
+      else {
+        ctx_.audio.error();
+        ctx_.say("NO_TRANSPORT_ROOM");
+      }
+    }});
+  }
   addAll("ACTION_LIFT", [](Unit u) { return u->canLift(); }, [](Unit u) { return u->lift(); }, "ORDER_DONE");
   {
     const TilePosition c = cursor_;
@@ -228,7 +286,8 @@ Menu Session::actionMenu(const std::vector<Unit>& units) {
       if (!fromLarva && !direct) continue;
       if (pt.isWorker()) continue;  // workers build through the build menu
       std::string label = d_.name(t) + ", " + d_.cost(t);
-      if (!Broodwar->canMake(t, fromLarva ? nullptr : producer)) label += ", " + ctx_.t("UNAVAILABLE");
+      if (!Broodwar->canMake(t, fromLarva ? nullptr : producer))
+        label += ", " + whyUnavailable(t, fromLarva ? nullptr : producer);
       if (t.isAddon()) {
         page.items.push_back({ctx_.t("ADDON_ITEM", {label}), [this, units, t, pt] {
           for (Unit u : units)
@@ -450,7 +509,7 @@ MenuPage Session::buildPage() {
   for (UnitType t : UnitTypes::allUnitTypes()) {
     if (t.whatBuilds().first != worker || !t.isBuilding() || t.isAddon() || t.isHero()) continue;
     std::string label = d_.name(t) + ", " + d_.cost(t);
-    if (!Broodwar->canMake(t)) label += ", " + ctx_.t("UNAVAILABLE");
+    if (!Broodwar->canMake(t)) label += ", " + whyUnavailable(t, nullptr);
     page.items.push_back({label, [this, t] {
       Unit w = pickWorker(t);
       if (!w) {
@@ -565,7 +624,7 @@ void Session::openProductionMenu() {
     if (!larva && from.getRace() == Races::Zerg && !from.isBuilding()) continue;  // Lurker etc.: morphs
     if (t == UnitTypes::Protoss_Interceptor || t == UnitTypes::Protoss_Scarab) continue;
     std::string label = d_.name(t) + ", " + d_.cost(t);
-    if (!Broodwar->canMake(t)) label += ", " + ctx_.t("UNAVAILABLE");
+    if (!Broodwar->canMake(t)) label += ", " + whyUnavailable(t, nullptr);
     units.items.push_back({label, [this, t] { train(t); }, true});
   }
   for (TechType tech : TechTypes::allTechTypes()) {
@@ -587,6 +646,56 @@ void Session::openProductionMenu() {
   }
   menu.pages = {std::move(units), std::move(techs), std::move(ups)};
   openMenu(std::move(menu));
+}
+
+std::string Session::whyUnavailable(UnitType t, Unit producer) const {
+  Player me = Broodwar->self();
+  if (!me) return ctx_.t("UNAVAILABLE");
+  std::vector<std::string> why;
+  const UnitType from = t.whatBuilds().first;
+  for (const auto& req : t.requiredUnits()) {
+    const UnitType r = req.first;
+    if (r == from) continue;  // the building or worker making it
+    if (r.isAddon() && r.whatBuilds().first == from) {
+      // Needs the add-on on the very building that makes it.
+      const bool has = producer ? (producer->getAddon() && producer->getAddon()->getType() == r &&
+                                   producer->getAddon()->isCompleted())
+                                : me->completedUnitCount(r) > 0;
+      if (!has)
+        why.push_back(producer ? ctx_.t("NEEDS_ADDON_ON", {d_.name(r), d_.name(from)})
+                               : ctx_.t("NEEDS_ADDON", {d_.name(r), d_.name(from)}));
+    } else if (me->completedUnitCount(r) == 0) {
+      why.push_back(ctx_.t("NEEDS_A", {d_.name(r)}));
+    }
+  }
+  if (me->completedUnitCount(from) == 0 && from != UnitTypes::Zerg_Larva && !from.isWorker())
+    why.push_back(ctx_.t("NEEDS_A", {d_.name(from)}));
+  if (t.requiredTech() != TechTypes::None && !me->hasResearched(t.requiredTech()))
+    why.push_back(ctx_.t("NEEDS_RESEARCH", {d_.name(t.requiredTech())}));
+  if (me->minerals() < t.mineralPrice()) why.push_back(ctx_.t("NOT_ENOUGH_MINERALS_SHORT"));
+  if (me->gas() < t.gasPrice()) why.push_back(ctx_.t("NOT_ENOUGH_GAS_SHORT"));
+  if (t.supplyRequired() > 0 && me->supplyUsed() + t.supplyRequired() > me->supplyTotal())
+    why.push_back(ctx_.t("NOT_ENOUGH_SUPPLY_SHORT"));
+  if (why.empty()) return ctx_.t("UNAVAILABLE");
+  std::string out;
+  for (const auto& w : why) out += (out.empty() ? "" : ", ") + w;
+  return out;
+}
+
+Unit Session::transportFor(Unit u) const {
+  Player me = Broodwar->self();
+  if (!me) return nullptr;
+  Unit best = nullptr;
+  int bestD = 3 * squareSize() * 32;  // within about three squares
+  for (Unit t : me->getUnits()) {
+    if (!t->isCompleted() || t->getType().spaceProvided() == 0 || !t->canLoad(u)) continue;
+    const int d = u->getDistance(t);
+    if (d < bestD) {
+      bestD = d;
+      best = t;
+    }
+  }
+  return best;
 }
 
 } // namespace bc
