@@ -147,6 +147,7 @@ void Session::tick() {
   assignNumbers();
   checkBuildJobs();
   checkTransports();
+  checkMoveJobs();
   runHelpers();
   // Battle summaries replace the separate "under attack" alerts.
   if (!helperOn("battles")) checkUnderAttack();

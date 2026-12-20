@@ -164,6 +164,20 @@ class Session {
   void workerReport();
   std::map<int, int> gasHome_;  // worker id -> the refinery it works
   std::map<int, int> carried_;  // transport id -> how many it held last second
+  // Groups sent somewhere get a spot each, spread over the square, so big
+  // units don't crowd one point; the order is then followed until they stop.
+  std::vector<BWAPI::Position> spreadSpots(const std::vector<BWAPI::Unit>& units, BWAPI::TilePosition centre,
+                                           int radius) const;
+  struct MoveJob {
+    std::vector<std::pair<int, BWAPI::Position>> units;  // unit id, its spot
+    std::string where;
+    uint64_t sinceMs = 0;
+  };
+  std::vector<MoveJob> moveJobs_;
+  void trackMove(const std::vector<BWAPI::Unit>& units, const std::vector<BWAPI::Position>& spots,
+                 const std::string& where);
+  void checkMoveJobs();
+  void helperMerge();
   void checkTransports();
 
   // ---- optional helpers (Helpers.cpp), all off unless switched on

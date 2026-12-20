@@ -2,6 +2,19 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.39
+
+- **Groups spread out when they move**: each unit gets its own spot on the
+  square, biggest nearest the middle, instead of all aiming at one point
+  where big units like Archons jammed and stopped.
+- **Moves are followed through**: you hear when everyone has arrived, or
+  who stopped short, how far and in which direction, and why; ground units
+  that can't reach a place on foot are told so and not sent.
+- **Load just one unit**: "Load the target" loads the unit you chose with
+  Tab; "Load everyone of yours on this square" is now a separate order.
+- **Auto-merge helper** (optional): idle High Templar or Dark Templar on
+  the same square merge two by two.
+
 ## v0.1.0-alpha.38
 
 - **Mind Controlled Drones and Zerg buildings**: the building layer follows

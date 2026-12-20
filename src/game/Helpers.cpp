@@ -59,6 +59,7 @@ void Session::runHelpers() {
   if (ctx_.config.getString("helper_supply", "off") != "off") helperSupply();
   if (helperOn("battles")) helperBattles();
   if (helperOn("defend")) helperDefend();
+  if (helperOn("merge")) helperMerge();
 }
 
 void Session::noteManual(const std::vector<Unit>& units, bool manual) {
@@ -629,6 +630,34 @@ void Session::helperDefend() {
   }
 }
 
+// --------------------------------------------------------------- 7. merge
+
+// Idle High Templar on the same square merge into Archons, and idle Dark
+// Templar into Dark Archons, two by two.
+void Session::helperMerge() {
+  Player me = Broodwar->self();
+  const int s = squareSize();
+  for (TechType tech : {TechTypes::Archon_Warp, TechTypes::Dark_Archon_Meld}) {
+    const UnitType kind = tech == TechTypes::Archon_Warp ? UnitTypes::Protoss_High_Templar : UnitTypes::Protoss_Dark_Templar;
+    std::map<std::pair<int, int>, std::vector<Unit>> bySquare;
+    for (Unit u : me->getUnits())
+      if (u->getType() == kind && u->isCompleted() && u->isIdle() && !u->isLoaded()) {
+        const TilePosition p = u->getTilePosition();
+        bySquare[{p.x / s, p.y / s}].push_back(u);
+      }
+    for (auto& sq : bySquare) {
+      auto& list = sq.second;
+      int merging = 0;
+      for (size_t i = 0; i + 1 < list.size(); i += 2)
+        if (list[i]->canUseTechUnit(tech, list[i + 1]) && list[i]->useTech(tech, list[i + 1])) ++merging;
+      if (merging > 0) {
+        const UnitType result = tech == TechTypes::Archon_Warp ? UnitTypes::Protoss_Archon : UnitTypes::Protoss_Dark_Archon;
+        ctx_.announce("AUTO_MERGE", {d_.counted(result, merging), squareName(sq.first.first, sq.first.second)});
+      }
+    }
+  }
+}
+
 // ---------------------------------------------------------------- the menu
 
 void Session::openHelpersMenu(size_t at) {
@@ -676,6 +705,7 @@ void Session::openHelpersMenu(size_t at) {
                         }});
   page.items.push_back({ctx_.t("HELPER_BATTLES") + ", " + onOff("battles"), toggle("battles", "HELPER_BATTLES", 5)});
   page.items.push_back({ctx_.t("HELPER_DEFEND") + ", " + onOff("defend"), toggle("defend", "HELPER_DEFEND", 6)});
+  page.items.push_back({ctx_.t("HELPER_MERGE") + ", " + onOff("merge"), toggle("merge", "HELPER_MERGE", 7)});
   if (!keepTraining_.empty()) {
     page.items.push_back({ctx_.t("KEEP_TRAINING_STOP_ALL", {arg(static_cast<int>(keepTraining_.size()))}), [this] {
       keepTraining_.clear();

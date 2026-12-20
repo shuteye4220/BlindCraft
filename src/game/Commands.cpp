@@ -77,21 +77,61 @@ void Session::command(char which, bool queue) {
                       (target->getType().isMineralField() || target->getType().isRefinery() ||
                        target->getType().isResourceDepot());
   noteManual(units, !toWork);
+  // Going to a place (not a unit): each unit gets its own spot, spread over
+  // your square (or around the tile, zoomed in), biggest units nearest the
+  // middle, so a group doesn't jam on one point.
+  const bool toPlace = (which == 'M' || which == 'P' || (which == 'A' && !enemyTarget) || (which == 'G' && !target));
+  std::vector<Position> spots(units.size(), pos);
+  if (toPlace && units.size() > 1) {
+    const bool square = rts_ && !zoom_;
+    spots = spreadSpots(units, square ? squareCentre(squareX_, squareY_) : cursor_, square ? squareSize() / 2 : 4);
+  }
+  // Any order ends the follow-up of an earlier move for these units
+  // (a move or attack-move starts a new one below).
+  for (auto& j : moveJobs_)
+    j.units.erase(std::remove_if(j.units.begin(), j.units.end(),
+                                 [&](const std::pair<int, Position>& e) {
+                                   return std::any_of(units.begin(), units.end(), [&](Unit u) { return u->getID() == e.first; });
+                                 }),
+                  j.units.end());
+  // Ground units with no way there on foot are told so, not sent.
+  std::vector<std::string> noPath;
   int accepted = 0;
-  for (Unit u : units) {
+  std::vector<Unit> sent;
+  std::vector<Position> sentSpots;
+  for (size_t i = 0; i < units.size(); ++i) {
+    Unit u = units[i];
+    const Position to = spots[i];
+    if (toPlace && !u->isFlying() && !u->getType().isBuilding() && !u->hasPath(to)) {
+      if (noPath.size() < 6) noPath.push_back(unitName(u));
+      continue;
+    }
     bool ok = false;
     switch (which) {
-      case 'A': ok = enemyTarget ? u->attack(target, queue) : u->attack(pos, queue); break;
-      case 'M': ok = u->move(pos, queue); break;
-      case 'P': ok = u->patrol(pos, queue); break;
+      case 'A': ok = enemyTarget ? u->attack(target, queue) : u->attack(to, queue); break;
+      case 'M': ok = u->move(to, queue); break;
+      case 'P': ok = u->patrol(to, queue); break;
       case 'S': ok = u->stop(queue); break;
       case 'D': ok = u->holdPosition(queue); break;
-      case 'G': ok = target ? u->rightClick(target, queue) : u->rightClick(pos, queue); break;
+      case 'G': ok = target ? u->rightClick(target, queue) : u->rightClick(to, queue); break;
       default: break;
     }
-    if (ok) ++accepted;
+    if (ok) {
+      ++accepted;
+      sent.push_back(u);
+      sentSpots.push_back(to);
+    }
   }
+  if (!noPath.empty()) {
+    std::string who;
+    for (const auto& n : noPath) who += (who.empty() ? "" : ", ") + n;
+    ctx_.audio.error();
+    ctx_.announce("NO_GROUND_PATH", {who, d_.where(cursor_)});
+  }
+  if ((which == 'M' || (which == 'A' && !enemyTarget) || (which == 'G' && !target)) && !sent.empty() && !queue)
+    trackMove(sent, sentSpots, rts_ && !zoom_ ? squareName(squareX_, squareY_) : d_.where(cursor_));
   if (accepted == 0) {
+    if (!noPath.empty()) return;  // already said why
     ctx_.audio.error();
     ctx_.sayText(d_.lastError());
     return;
@@ -220,16 +260,29 @@ Menu Session::actionMenu(const std::vector<Unit>& units) {
   const bool noSacs = Broodwar->self() && Broodwar->self()->getUpgradeLevel(UpgradeTypes::Ventral_Sacs) == 0 &&
                       !any([](Unit u) { return u->getType().spaceProvided() > 0 && u->getType() != UnitTypes::Zerg_Overlord; });
   if (transports && noSacs) {
-    orders.items.push_back({ctx_.t("ACTION_LOAD_HERE") + ", " + ctx_.t("NEEDS_VENTRAL_SACS"), [this] {
+    orders.items.push_back({ctx_.t("ACTION_LOAD_TARGET") + ", " + ctx_.t("NEEDS_VENTRAL_SACS"), [this] {
       ctx_.audio.error();
       ctx_.say("OVERLORD_NEEDS_SACS");
     }});
   } else if (transports) {
-    // Pick up your units on the square (or just the Tab target, if it's yours).
+    // Just the Tab target: one unit of yours, chosen with Tab.
+    orders.items.push_back({ctx_.t("ACTION_LOAD_TARGET"), [this, units] {
+      if (!target_ || !target_->exists() || target_->getPlayer() != Broodwar->self()) {
+        ctx_.audio.error();
+        ctx_.say("LOAD_NEEDS_TARGET");
+        return;
+      }
+      for (Unit t : units)
+        if (t->exists() && t->getType().spaceProvided() > 0 && t->canLoad(target_) && t->load(target_)) {
+          reportResult(true, ctx_.t("LOADING_ONE", {unitName(target_), unitName(t)}));
+          return;
+        }
+      ctx_.audio.error();
+      ctx_.say("CANT_LOAD_TARGET", {unitName(target_)});
+    }});
+    // Everyone of yours on the square (zoomed in: on the tile).
     orders.items.push_back({ctx_.t("ACTION_LOAD_HERE"), [this, units] {
-      std::vector<Unit> wanted;
-      if (target_ && target_->exists() && target_->getPlayer() == Broodwar->self()) wanted.push_back(target_);
-      else wanted = rts_ && !zoom_ ? squareUnits(squareX_, squareY_) : d_.unitsOnTile(cursor_);
+      std::vector<Unit> wanted = rts_ && !zoom_ ? squareUnits(squareX_, squareY_) : d_.unitsOnTile(cursor_);
       int n = 0;
       for (Unit t : units) {
         if (!t->exists() || t->getType().spaceProvided() == 0) continue;
@@ -856,6 +909,54 @@ void Session::trainFromLarvae(UnitType type, int count) {
   std::string text = ctx_.t("LARVAE_STARTED", {arg(n), d_.counted(type, n * (type.isTwoUnitsInOneEgg() ? 2 : 1))});
   if (n < static_cast<int>(larvae.size()) && n < count) text += " " + ctx_.t("LARVAE_LEFT_UNPAID", {arg(static_cast<int>(larvae.size()) - n)});
   ctx_.sayText(text);
+}
+
+std::vector<Position> Session::spreadSpots(const std::vector<Unit>& units, TilePosition centre, int radius) const {
+  std::vector<Position> out(units.size(), Position(centre.x * 32 + 16, centre.y * 32 + 16));
+  // Candidate tiles, nearest the middle first.
+  std::vector<TilePosition> tiles;
+  for (int dy = -radius; dy <= radius; ++dy)
+    for (int dx = -radius; dx <= radius; ++dx) {
+      const TilePosition t(centre.x + dx, centre.y + dy);
+      if (t.isValid()) tiles.push_back(t);
+    }
+  std::sort(tiles.begin(), tiles.end(), [&](TilePosition a, TilePosition b) {
+    return a.getApproxDistance(centre) < b.getApproxDistance(centre);
+  });
+  auto walkable = [](TilePosition t) {
+    for (int y = 0; y < 4; ++y)
+      for (int x = 0; x < 4; ++x)
+        if (!Broodwar->isWalkable(t.x * 4 + x, t.y * 4 + y)) return false;
+    return true;
+  };
+  // Biggest first, so they get the open middle.
+  std::vector<size_t> order(units.size());
+  for (size_t i = 0; i < order.size(); ++i) order[i] = i;
+  std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+    return units[a]->getType().width() * units[a]->getType().height() >
+           units[b]->getType().width() * units[b]->getType().height();
+  });
+  std::set<std::pair<int, int>> takenGround, takenAir;
+  for (size_t idx : order) {
+    Unit u = units[idx];
+    const bool air = u->isFlying();
+    auto& taken = air ? takenAir : takenGround;
+    const int k = std::max(1, (std::max(u->getType().width(), u->getType().height()) + 31) / 32);
+    for (TilePosition t : tiles) {
+      bool ok = true;
+      for (int y = 0; y < k && ok; ++y)
+        for (int x = 0; x < k && ok; ++x) {
+          const TilePosition c(t.x + x, t.y + y);
+          if (!c.isValid() || taken.count({c.x, c.y}) || (!air && !walkable(c))) ok = false;
+        }
+      if (!ok) continue;
+      for (int y = 0; y < k; ++y)
+        for (int x = 0; x < k; ++x) taken.insert({t.x + x, t.y + y});
+      out[idx] = Position(t.x * 32 + k * 16, t.y * 32 + k * 16);
+      break;
+    }
+  }
+  return out;
 }
 
 } // namespace bc

@@ -4,6 +4,7 @@
 // player hears when a building starts or why a worker gave up.
 #include <algorithm>
 
+#include "../core/Direction.h"
 #include "Session.h"
 
 using namespace BWAPI;
@@ -189,6 +190,74 @@ void Session::checkTransports() {
     else ctx_.announce("TRANSPORT_CARRYING", {unitName(t), arg(n)});
   }
   carried_ = std::move(now);
+}
+
+void Session::trackMove(const std::vector<Unit>& units, const std::vector<Position>& spots, const std::string& where) {
+  // A new order for a unit replaces the one it had.
+  for (auto& j : moveJobs_)
+    j.units.erase(std::remove_if(j.units.begin(), j.units.end(),
+                                 [&](const std::pair<int, Position>& e) {
+                                   return std::any_of(units.begin(), units.end(), [&](Unit u) { return u->getID() == e.first; });
+                                 }),
+                  j.units.end());
+  moveJobs_.erase(std::remove_if(moveJobs_.begin(), moveJobs_.end(), [](const MoveJob& j) { return j.units.empty(); }),
+                  moveJobs_.end());
+  if (moveJobs_.size() >= 20) moveJobs_.erase(moveJobs_.begin());
+  MoveJob job;
+  job.where = where;
+  job.sinceMs = ctx_.nowMs;
+  for (size_t i = 0; i < units.size() && i < spots.size(); ++i) job.units.push_back({units[i]->getID(), spots[i]});
+  moveJobs_.push_back(std::move(job));
+}
+
+// Once a second: when everyone in a move order has stopped (or after a
+// minute), say who got there and who stopped short, where, and why.
+void Session::checkMoveJobs() {
+  for (auto it = moveJobs_.begin(); it != moveJobs_.end();) {
+    int arrived = 0, lost = 0, going = 0;
+    std::vector<std::string> shortOf, busy;
+    for (const auto& e : it->units) {
+      Unit u = Broodwar->getUnit(e.first);
+      if (!u || !u->exists() || u->getPlayer() != Broodwar->self()) {
+        ++lost;
+        continue;
+      }
+      const int d = u->getPosition().getApproxDistance(e.second);
+      if (d <= 80) {
+        ++arrived;
+        continue;
+      }
+      const bool stopped = u->isIdle() || u->isHoldingPosition() || (!u->isMoving() && !u->isAttacking());
+      if (!stopped) {
+        ++going;
+        if (u->isAttacking() || u->isUnderAttack()) busy.push_back(unitName(u));
+        continue;
+      }
+      const Bearing b = bearing(e.second.x / 32, e.second.y / 32, u->getTilePosition().x, u->getTilePosition().y, 1);
+      shortOf.push_back(ctx_.t("MOVE_SHORT_ONE", {unitName(u), arg(b.distance), ctx_.t(compassKey(b.dir))}));
+    }
+    const bool timeUp = ctx_.nowMs - it->sinceMs > 60000;
+    if (going > 0 && !timeUp) {
+      ++it;
+      continue;
+    }
+    const int total = static_cast<int>(it->units.size());
+    if (shortOf.empty() && going == 0) {
+      // Everyone made it: a short confirmation, unless it's a single unit.
+      if (total > 1 && arrived > 0) ctx_.announce("MOVE_ALL_ARRIVED", {arg(arrived), it->where});
+    } else {
+      std::string text = ctx_.t("MOVE_SOME_ARRIVED", {arg(arrived), arg(total), it->where});
+      size_t listed = 0;
+      for (const auto& sh : shortOf)
+        if (listed++ < 5) text += " " + sh + ".";
+      if (shortOf.size() > 5) text += " " + ctx_.t("OTHERS", {arg(static_cast<int>(shortOf.size() - 5))}) + ".";
+      if (!shortOf.empty()) text += " " + ctx_.t("MOVE_WHY_SHORT");
+      if (going > 0) text += " " + ctx_.t(busy.empty() ? "MOVE_STILL_GOING" : "MOVE_STILL_FIGHTING", {arg(going)});
+      if (lost > 0) text += " " + ctx_.t("MOVE_LOST", {arg(lost)});
+      ctx_.announce("RAW_TEXT", {text});
+    }
+    it = moveJobs_.erase(it);
+  }
 }
 
 } // namespace bc

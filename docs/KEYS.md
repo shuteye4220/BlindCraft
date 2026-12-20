@@ -68,8 +68,8 @@ Siege Tanks keep theirs in both modes; a unit that morphs (Hydralisk into
 Lurker, Drone into a building) gets a number of its new type.
 
 Loading and unloading are orders (A, then Enter). With a Dropship, Shuttle,
-Overlord or Bunker commanded: "Load your units on this square" (or just the
-Tab target), "Unload all where it is", and for flying transports "Fly to
+Overlord or Bunker commanded: "Load the target" (one unit of yours, chosen
+with Tab), "Load everyone of yours on this square", "Unload all where it is", and for flying transports "Fly to
 this square and unload everyone there". With soldiers commanded: "Get in a
 transport or Bunker" boards the Tab target, or the nearest of yours with
 room within about three squares.
@@ -181,6 +181,14 @@ transport or detector, spellcaster, large, ranged).
 | Alt+G | Give the last order again (Shift: queued) |
 | Alt+R | Choose the last order again without giving it |
 
+Moving groups: when several units go to a place (move, attack-move,
+patrol, right click), each gets its own spot spread over your square
+(zoomed in: around the tile), biggest units nearest the middle, so they
+don't jam on one point. Ground units with no way there on foot are told
+so and not sent. Moves and attack-moves are then followed: "All 5 at c4",
+or "3 of 5 at c4. Archon 2 stopped 5 tiles west of its spot... The way was
+crowded or blocked", or who's still fighting on the way after a minute.
+
 Building: command a worker (E), go to a square, press A until "Build Pylon"
 and press Enter. BlindCraft finds room near the target or the square's
 centre, and follows the order through: "Probe 12 heading to build a Pylon
@@ -251,6 +259,11 @@ multiplayer too. Settings are `helper_workers`, `helper_produce`,
   hold position, siege mode, burrowed, loaded or disabled, and units that
   can't attack (Medics, transports, casters). Busy units (moving, already
   attacking) are never redirected. Setting: `helper_defend`.
+
+- **Auto-merge**: idle High Templar on the same square merge into Archons,
+  and idle Dark Templar into Dark Archons, two by two (`helper_merge`). Off
+  by default, since High Templar are often worth keeping for Psionic Storm;
+  without it, command them and choose Archon Warp with A.
 
 | Key | What it does |
 |---|---|
