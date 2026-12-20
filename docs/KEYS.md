@@ -319,7 +319,10 @@ interface sounds), and press Enter on a sound to hear it and use it; keep
 pressing Enter on others to compare. "Use BlindCraft's tone" and "Use the
 default" are on the first page, and the top line switches StarCraft sounds
 off altogether. Cursor steps and the "something here" sounds stay tones,
-since their pitch and pan tell you where you are. Settings: `sound_<cue>`
+since their pitch and pan tell you where you are. When a build order is
+accepted, StarCraft's own placement sound for the building's race plays,
+panned toward the spot (BlindCraft finds it in StarCraft's sound list by
+name and logs which file; the "Building placed" cue can change it). Settings: `sound_<cue>`
 and `starcraft_sounds` in `blindcraft.ini`; the log says which loaded.
 
 ### Changing keys

@@ -645,6 +645,7 @@ void Session::placeBuilding(Unit worker, UnitType type) {
   }
   noteManual({worker}, false);
   trackBuild(worker, type, spot);
+  playPlacedSound(type, spot);
   const Bearing b = bearing(cursor_.x, cursor_.y, spot.x + type.tileWidth() / 2,
                             spot.y + type.tileHeight() / 2, 1);
   const std::string offset = b.dir == Compass::Here

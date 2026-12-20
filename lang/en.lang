@@ -875,3 +875,6 @@ CUE_USE_TONE=Use BlindCraft's tone
 CUE_USE_DEFAULT=Use the default, {0}
 CUE_SET_TONE={0}: BlindCraft's tone
 CUE_CANT_READ=That sound couldn't be read
+CUE_PLACED=Building placed
+CUE_RACE_SOUND=each race's own StarCraft placement sound
+CUE_USE_RACE_SOUND=Use each race's own StarCraft placement sound

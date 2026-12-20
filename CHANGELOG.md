@@ -2,6 +2,13 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.41
+
+- **Building placement sound**: when a build order is accepted, StarCraft's
+  own placement sound for that building's race plays, panned toward the
+  spot, as in StarCraft when you place a building. It can be changed or
+  turned off in F10, Settings, Sounds ("Building placed").
+
 ## v0.1.0-alpha.40
 
 - **StarCraft's own sounds for BlindCraft's cues**: menu movement, choosing,

@@ -25,7 +25,7 @@ enum class ObjectKind { Own, Ally, Enemy, Resource, Neutral };
 // Cursor steps and "something here" stay tones: their pitch and pan carry
 // the position.
 enum class Cue : uint8_t { MenuMove, MenuWrap, Select, Deselect, CommandOk, Error, Alert, Complete, ModeChange, Edge,
-                           Buildable, Count };
+                           Buildable, Placed, Count };
 
 class Audio {
  public:

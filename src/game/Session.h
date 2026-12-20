@@ -185,6 +185,11 @@ class Session {
   void openSoundPicker(size_t at = 0);
   void openSoundFolders(int cue, size_t page = 0, size_t item = 0);
   std::string cueSetting(int cue) const;  // "" default, "tone", or a path
+  // StarCraft's "building placed" sound for the building's race, when a
+  // build order is accepted (before the worker gets there).
+  void playPlacedSound(BWAPI::UnitType building, BWAPI::TilePosition spot);
+  std::map<int, std::shared_ptr<const std::vector<float>>> placedByRace_;
+  bool placedSearched_ = false;
 
   // ---- optional helpers (Helpers.cpp), all off unless switched on
   bool helperOn(const char* name) const;

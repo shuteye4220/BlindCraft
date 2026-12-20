@@ -11,6 +11,8 @@
 
 #include "Session.h"
 
+using namespace BWAPI;
+
 namespace bc {
 
 namespace {
@@ -36,6 +38,8 @@ const CueInfo kCues[] = {
     {Cue::Complete, "done", "CUE_DONE", nullptr},
     {Cue::Buildable, "building", "CUE_BUILDING", nullptr},
     {Cue::Edge, "edge", "CUE_EDGE", nullptr},
+    // Default: each race's own placement sound, found by name (see below).
+    {Cue::Placed, "placed", "CUE_PLACED", nullptr},
 };
 constexpr int kCueCount = static_cast<int>(sizeof(kCues) / sizeof(kCues[0]));
 
@@ -65,6 +69,10 @@ void Session::loadCueSounds() {
   std::string log;
   for (int i = 0; i < kCueCount; ++i) {
     std::string path = on ? cueSetting(i) : "tone";
+    if (path.empty() && kCues[i].cue == Cue::Placed) {
+      ctx_.audio.setCue(Cue::Placed, nullptr);  // the race's own sound, chosen when played
+      continue;
+    }
     if (path.empty()) path = kCues[i].def ? kCues[i].def : "tone";
     std::shared_ptr<const std::vector<float>> s;
     if (path != "tone") s = voices_.loadPath(listedPath(all, path));
@@ -87,8 +95,10 @@ void Session::openSoundPicker(size_t at) {
   }});
   for (int i = 0; i < kCueCount; ++i) {
     std::string now = cueSetting(i);
-    if (now.empty()) now = kCues[i].def ? kCues[i].def : "tone";
-    const std::string shown = now == "tone" ? ctx_.t("CUE_TONE") : now.substr(now.rfind('\\') + 1);
+    if (now.empty()) now = kCues[i].def ? kCues[i].def : (kCues[i].cue == Cue::Placed ? "race" : "tone");
+    const std::string shown = now == "tone"   ? ctx_.t("CUE_TONE")
+                              : now == "race" ? ctx_.t("CUE_RACE_SOUND")
+                                              : now.substr(now.rfind('\\') + 1);
     page.items.push_back({ctx_.t(kCues[i].label) + ": " + shown, [this, i] { openSoundFolders(i); }});
   }
   m.item = std::min(at, page.items.size() - 1);
@@ -124,6 +134,13 @@ void Session::openSoundFolders(int i, size_t pageAt, size_t itemAt) {
     loadCueSounds();
     ctx_.say("CUE_SET_TONE", {ctx_.t(kCues[i].label)});
   }, true});
+  if (kCues[i].cue == Cue::Placed)
+    first.items.push_back({ctx_.t("CUE_USE_RACE_SOUND"), [this, i] {
+      ctx_.config.set(std::string("sound_") + kCues[i].key, "");
+      ctx_.saveConfig();
+      loadCueSounds();
+      ctx_.say("CUE_RACE_SOUND");
+    }, true});
   if (kCues[i].def)
     first.items.push_back({ctx_.t("CUE_USE_DEFAULT", {std::string(kCues[i].def).substr(6)}), [this, i] {
       ctx_.config.set(std::string("sound_") + kCues[i].key, "");
@@ -159,6 +176,36 @@ void Session::openSoundFolders(int i, size_t pageAt, size_t itemAt) {
   m.page = std::min(pageAt, m.pages.size() - 1);
   m.item = std::min(itemAt, m.pages[m.page].items.size() - 1);
   openMenu(std::move(m));
+}
+
+void Session::playPlacedSound(UnitType building, TilePosition spot) {
+  if (!ctx_.config.getBool("starcraft_sounds", true)) return;
+  const float pan = panOf(spot);
+  const std::string setting = ctx_.config.getString("sound_placed", "");
+  if (setting == "tone") return;
+  if (!setting.empty()) {  // a sound the player picked, for every race
+    if (auto s = voices_.loadPath(setting)) ctx_.audio.playSound(s, pan, 0.5f);
+    return;
+  }
+  // StarCraft's placement sounds, one per race, named like "...BldgPlc.wav"
+  // with the race's letter first; found in its own sound list by name.
+  if (!placedSearched_) {
+    placedSearched_ = true;
+    std::string log;
+    for (const auto& p : voices_.soundPaths()) {
+      const std::string name = lower(p.substr(p.rfind('\\') + 1));
+      if (name.find("bldgplc") == std::string::npos && name.find("bldplc") == std::string::npos) continue;
+      const Race r = name[0] == 't' ? Races::Terran : name[0] == 'p' ? Races::Protoss : name[0] == 'z' ? Races::Zerg : Races::None;
+      if (r == Races::None || placedByRace_.count(r.getID())) continue;
+      if (auto s = voices_.loadPath(p)) {
+        placedByRace_[r.getID()] = s;
+        log += " " + p;
+      }
+    }
+    if (ctx_.log) ctx_.log("Building placed sounds:" + (log.empty() ? std::string(" none found") : log));
+  }
+  auto it = placedByRace_.find(building.getRace().getID());
+  if (it != placedByRace_.end()) ctx_.audio.playSound(it->second, pan, 0.5f);
 }
 
 } // namespace bc
