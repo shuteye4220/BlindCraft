@@ -29,14 +29,10 @@ jobs:
           sudo apt-get install -y -qq radare2 >/dev/null 2>&1 || true
           mkdir -p x && ./mpqinspect BW-1161.exe -x x
           tail -c +25 x/File00000345.xxx > sc.exe
-          for v in 0x6cdfe0 0x6cdfe4; do
-            echo "==== uses of $v"
-            r2 -q -e asm.bytes=false -c "aaa; axt @ $v" sc.exe 2>/dev/null | head -20
-            for f in $(r2 -q -c "aaa; axt @ $v" sc.exe 2>/dev/null | grep -o 'fcn\.[0-9a-f]*' | sort -u | head -6); do
-              echo "---- $f"
-              r2 -q -e asm.bytes=false -e asm.comments=false -e asm.lines=false -e asm.flags=false -c "aaa; pdf @ $f" sc.exe 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -v '^;\|int3' | cut -c1-110 | head -70
-            done
-          done
+          echo "==== wav names in StarCraft.exe"
+          strings -a -n 6 sc.exe | grep -i '\.wav' | sort -u | head -200
+          echo "==== wav names in Storm and the patch lists"
+          for f in *.lst; do [ -f "$f" ] && grep -i '\.wav' "$f" | head -40; done
           exit 0
           for f in fcn.004818c0 fcn.004816b0 fcn.0042ae90 fcn.0044e550 fcn.0040c7b0 fcn.0040c7bd fcn.0040c7df fcn.00485980; do
             echo "==== $f"
