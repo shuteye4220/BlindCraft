@@ -180,6 +180,12 @@ class Session {
   void helperMerge();
   void checkTransports();
 
+  // ---- StarCraft's own sounds for BlindCraft's cues (GameSounds.cpp)
+  void loadCueSounds();
+  void openSoundPicker(size_t at = 0);
+  void openSoundFolders(int cue, size_t page = 0, size_t item = 0);
+  std::string cueSetting(int cue) const;  // "" default, "tone", or a path
+
   // ---- optional helpers (Helpers.cpp), all off unless switched on
   bool helperOn(const char* name) const;
   void runHelpers();

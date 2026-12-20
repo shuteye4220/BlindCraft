@@ -17,6 +17,7 @@ namespace bc {
 Session::Session(Context& ctx) : ctx_(ctx), d_(ctx), menus_(ctx) {
   d_.numberOf = [this](Unit u) { return unitNumber(u); };
   loadKeyRemap();
+  loadCueSounds();
   rts_ = ctx_.config.getString("controls", "soundrts") != "classic";
   ctx_.keys.setRtsControls(rts_);
 }

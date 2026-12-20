@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "UnitVoices.h"
 
+#include <algorithm>
+
 #include "../core/Wav.h"
 #include "../platform/Win.h"
 
@@ -19,6 +21,33 @@ bool UnitVoices::read(const std::string& name, size_t maxBytes, std::string& out
 
 bool UnitVoices::ready() {
   if (!ctx_.config.getBool("unit_voices", true)) return false;
+  return tablesReady();
+}
+
+std::vector<std::string> UnitVoices::soundPaths() {
+  std::vector<std::string> out;
+  if (!tablesReady()) return out;
+  for (int id = 0; id < 1144; ++id) {
+    const std::string p = sounds_.path(id);
+    if (!p.empty() && std::find(out.begin(), out.end(), p) == out.end()) out.push_back(p);
+  }
+  return out;
+}
+
+std::shared_ptr<const std::vector<float>> UnitVoices::loadPath(const std::string& path) {
+  if (!tablesReady() || path.empty()) return nullptr;
+  auto it = pathCache_.find(path);
+  if (it != pathCache_.end()) return it->second;
+  std::string bytes;
+  std::shared_ptr<const std::vector<float>> result;
+  auto samples = std::make_shared<std::vector<float>>();
+  if (read(path, kMaxWav, bytes) && decodeWav(bytes, Audio::kSampleRate, *samples)) result = std::move(samples);
+  if (pathCache_.size() > 100) pathCache_.clear();
+  pathCache_[path] = result;
+  return result;
+}
+
+bool UnitVoices::tablesReady() {
   if (tried_) return sounds_.loaded();
   tried_ = true;
   if (ctx_.scDir.empty()) return false;

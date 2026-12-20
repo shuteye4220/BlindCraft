@@ -2,6 +2,15 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.40
+
+- **StarCraft's own sounds for BlindCraft's cues**: menu movement, choosing,
+  mode changes and errors use StarCraft's menu, swish and buzz sounds from
+  your own StarCraft files. F10, Settings, Sounds lets you pick a StarCraft
+  sound for every cue by ear (orders, alerts, the building chime, the map
+  edge...), go back to BlindCraft's tone, or switch them all off. Position
+  sounds stay tones.
+
 ## v0.1.0-alpha.39
 
 - **Groups spread out when they move**: each unit gets its own spot on the

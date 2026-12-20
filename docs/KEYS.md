@@ -308,6 +308,20 @@ work in single player.
 | Ctrl+M | BlindCraft's sounds on or off |
 | Ctrl+Shift+F1 | Classic BlindCraft controls |
 
+### Sounds
+
+BlindCraft's interface cues can use StarCraft's own sounds, read from your
+StarCraft archives. By default menus use StarCraft's menu hover and click,
+mode changes its swish, and errors its buzz; the rest keep BlindCraft's
+tones. Game menu (F10), Settings, Sounds lists every cue with its sound:
+choose one to browse StarCraft's sounds by folder (Glue and Misc hold the
+interface sounds), and press Enter on a sound to hear it and use it; keep
+pressing Enter on others to compare. "Use BlindCraft's tone" and "Use the
+default" are on the first page, and the top line switches StarCraft sounds
+off altogether. Cursor steps and the "something here" sounds stay tones,
+since their pitch and pan tell you where you are. Settings: `sound_<cue>`
+and `starcraft_sounds` in `blindcraft.ini`; the log says which loaded.
+
 ### Changing keys
 
 Every Sound RTS key above can be changed: game menu (F10), Settings page,

@@ -24,7 +24,7 @@ constexpr uint32_t kRate = 44100;
 constexpr size_t kMaxVoices = 32;
 constexpr double kTwoPi = 6.283185307179586;
 
-enum class Wave : uint8_t { Sine, Triangle, Square, Noise, Sample };
+enum class Wave : uint8_t { Sine, Triangle, Square, Noise, Sample, SampleFx };
 
 struct Voice {
   Wave wave = Wave::Sine;
@@ -84,7 +84,7 @@ struct Audio::Impl {
           --v.delay;
           continue;
         }
-        if (v.wave == Wave::Sample) {
+        if (v.wave == Wave::Sample || v.wave == Wave::SampleFx) {
           const float s = (*v.sample)[v.pos] * v.gain;
           l += s * v.left;
           r += s * v.right;
@@ -222,10 +222,12 @@ void Audio::objectHere(ObjectKind k, float pan) {
 }
 
 void Audio::edge(float pan) {
+  if (cue(Cue::Edge, pan, 0.5f)) return;
   if (enabled_) impl_->add(Wave::Noise, 0, 0, 90, pan, 0.35f, 0);
 }
 
 void Audio::alert(float pan) {
+  if (cue(Cue::Alert, pan, 0.6f)) return;
   if (!enabled_) return;
   for (int i = 0; i < 3; ++i) {
     impl_->add(Wave::Square, 880, 880, 90, pan, 0.25f, i * 200);
@@ -234,6 +236,7 @@ void Audio::alert(float pan) {
 }
 
 void Audio::complete() {
+  if (cue(Cue::Complete, 0, 0.5f)) return;
   if (!enabled_) return;
   impl_->add(Wave::Sine, hzOf(72), hzOf(72), 90, 0, 0.25f, 0);
   impl_->add(Wave::Sine, hzOf(76), hzOf(76), 90, 0, 0.25f, 90);
@@ -241,28 +244,36 @@ void Audio::complete() {
 }
 
 void Audio::error() {
+  if (cue(Cue::Error, 0, 0.5f)) return;
   if (enabled_) impl_->add(Wave::Square, 150, 120, 160, 0, 0.3f, 0);
 }
 void Audio::menuMove() {
+  if (cue(Cue::MenuMove, 0, 0.35f)) return;
   if (enabled_) impl_->add(Wave::Sine, 1400, 1400, 18, 0, 0.12f, 0);
 }
 void Audio::menuWrap() {
+  if (cue(Cue::MenuWrap, 0, 0.5f)) return;
   if (enabled_) impl_->add(Wave::Triangle, 700, 500, 70, 0, 0.25f, 0);
 }
 void Audio::modeChange() {
+  if (cue(Cue::ModeChange, 0, 0.5f)) return;
   if (enabled_) impl_->add(Wave::Sine, 600, 900, 90, 0, 0.22f, 0);
 }
 void Audio::select() {
+  if (cue(Cue::Select, 0, 0.5f)) return;
   if (enabled_) impl_->add(Wave::Sine, 1000, 1300, 40, 0, 0.22f, 0);
 }
 void Audio::deselect() {
+  if (cue(Cue::Deselect, 0, 0.5f)) return;
   if (enabled_) impl_->add(Wave::Sine, 1300, 1000, 40, 0, 0.22f, 0);
 }
 void Audio::commandOk() {
+  if (cue(Cue::CommandOk, 0, 0.5f)) return;
   if (enabled_) impl_->add(Wave::Triangle, hzOf(79), hzOf(84), 60, 0, 0.2f, 0);
 }
 
 void Audio::buildable(float pan) {
+  if (cue(Cue::Buildable, pan, 0.35f)) return;
   // Two quiet high notes a fifth apart, after the step sound so both are heard.
   if (!enabled_) return;
   impl_->add(Wave::Sine, hzOf(91), hzOf(91), 45, pan, 0.07f, 35);
@@ -273,6 +284,27 @@ void Audio::playVoice(std::shared_ptr<const std::vector<float>> samples, float p
   if (!enabled_ || !samples || samples->empty()) return;
   Voice v;
   v.wave = Wave::Sample;
+  v.length = static_cast<uint32_t>(samples->size());
+  v.sample = std::move(samples);
+  impl_->queue(std::move(v), pan, gain, 0);
+}
+
+void Audio::setCue(Cue c, std::shared_ptr<const std::vector<float>> samples) {
+  if (c < Cue::Count) cues_[static_cast<size_t>(c)] = std::move(samples);
+}
+
+bool Audio::cue(Cue c, float pan, float gain) {
+  if (!enabled_ || c >= Cue::Count) return false;
+  const auto& s = cues_[static_cast<size_t>(c)];
+  if (!s || s->empty()) return false;
+  playSound(s, pan, gain);
+  return true;
+}
+
+void Audio::playSound(std::shared_ptr<const std::vector<float>> samples, float pan, float gain) {
+  if (!enabled_ || !samples || samples->empty()) return;
+  Voice v;
+  v.wave = Wave::SampleFx;
   v.length = static_cast<uint32_t>(samples->size());
   v.sample = std::move(samples);
   impl_->queue(std::move(v), pan, gain, 0);

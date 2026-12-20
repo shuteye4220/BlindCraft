@@ -851,3 +851,27 @@ MOVE_STILL_FIGHTING={0} still fighting on the way.
 MOVE_LOST={0} lost on the way.
 HELPER_MERGE=Auto-merge: idle Templar on the same square become Archons
 AUTO_MERGE=Auto-merge: {0} forming at {1}
+
+# ---- StarCraft sounds for cues (F10, Settings, Sounds)
+SOUNDS_MENU=Sounds
+SC_SOUNDS_ON=StarCraft's own sounds for BlindCraft's cues: on
+SC_SOUNDS_OFF=StarCraft's own sounds for BlindCraft's cues: off, all tones
+SC_SOUNDS_UNAVAILABLE=StarCraft's sound list couldn't be read from its archives; BlindCraft's log says why
+CUE_TONE=BlindCraft's tone
+CUE_MENU_MOVE=Moving in menus
+CUE_MENU_WRAP=Menu wrapping round
+CUE_SELECT=Choosing units, menu items
+CUE_DESELECT=Commanding nobody
+CUE_ORDER=Order given, when unit voices are off
+CUE_ERROR=Error
+CUE_ALERT=Alert, under attack
+CUE_DONE=Something finished
+CUE_MODE=Zoom and mode changes
+CUE_BUILDING=Building chime: you can build here
+CUE_EDGE=Map edge
+CUE_PAGE_OWN=Choices
+CUE_PAGE_OTHER=other
+CUE_USE_TONE=Use BlindCraft's tone
+CUE_USE_DEFAULT=Use the default, {0}
+CUE_SET_TONE={0}: BlindCraft's tone
+CUE_CANT_READ=That sound couldn't be read

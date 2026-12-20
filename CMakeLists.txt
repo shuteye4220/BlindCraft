@@ -142,6 +142,7 @@ add_executable(BlindCraft
   src/game/BuildLayer.cpp
   src/game/Commands.cpp
   src/game/GameMenu.cpp
+  src/game/GameSounds.cpp
   src/game/Helpers.cpp
   src/game/KeyBindings.cpp
   src/game/MapInfo.cpp
