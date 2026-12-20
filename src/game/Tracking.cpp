@@ -14,7 +14,7 @@ namespace {
 bool unnumbered(UnitType t) {
   return t == UnitTypes::Zerg_Larva || t == UnitTypes::Zerg_Egg || t == UnitTypes::Zerg_Lurker_Egg ||
          t == UnitTypes::Zerg_Cocoon || t == UnitTypes::Protoss_Interceptor || t == UnitTypes::Protoss_Scarab ||
-         t == UnitTypes::Terran_Vulture_Spider_Mine || t.isSpell();
+         t == UnitTypes::Terran_Vulture_Spider_Mine || t == UnitTypes::Terran_Nuclear_Missile || t.isSpell();
 }
 }  // namespace
 

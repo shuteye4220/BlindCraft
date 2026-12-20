@@ -2,6 +2,18 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.31
+
+- **Comsat Station and Nuclear Silo can be chosen with W.** W only listed
+  buildings that train, research or upgrade; it now also lists ones that
+  build add-ons or have abilities. Command the Comsat, press A until Scanner
+  Sweep and Enter to scan your square; command the Silo and train a Nuclear
+  Missile the same way (a Ghost then calls the strike). Add-ons are built by
+  commanding the Command Center or other main building and choosing
+  "Add-on" with A.
+- The nuclear missile waiting in a Silo no longer counts as a soldier, a
+  numbered unit or a fighter in battle summaries.
+
 ## v0.1.0-alpha.30
 
 - **Space follows, like SoundRTS**: it says who you command and where, takes

@@ -75,7 +75,7 @@ it's doing and, when it's not on your square, which square it's on.
 |---|---|
 | Q / Shift+Q | Your units on the square, one by one |
 | Ctrl+Q | Your units anywhere, one by one |
-| W | Buildings that make or research something, one by one |
+| W | Buildings you give orders to (they train, research, upgrade, build add-ons or have an ability, like the Comsat Station's Scanner Sweep), one by one |
 | Alt+W | Idle ones of those |
 | Ctrl+W | All your buildings, one by one |
 | E | Workers, one by one |

@@ -26,7 +26,8 @@ namespace {
 bool isClutter(UnitType t) {
   return t == UnitTypes::Zerg_Larva || t == UnitTypes::Zerg_Egg || t == UnitTypes::Zerg_Lurker_Egg ||
          t == UnitTypes::Protoss_Interceptor || t == UnitTypes::Protoss_Scarab ||
-         t == UnitTypes::Terran_Vulture_Spider_Mine || t == UnitTypes::Zerg_Cocoon || t.isSpell();
+         t == UnitTypes::Terran_Vulture_Spider_Mine || t == UnitTypes::Zerg_Cocoon ||
+         t == UnitTypes::Terran_Nuclear_Missile || t.isSpell();
 }
 
 bool isResource(UnitType t) {
@@ -653,9 +654,18 @@ bool Session::rtsKey(const KeyEvent& k) {
   // ---- who you command
   auto own = [me](Unit u) { return u->getPlayer() == me; };
   auto building = [own](Unit u) { return own(u) && u->getType().isBuilding(); };
+  // Buildings you give orders to: anything that trains, morphs, researches,
+  // upgrades, builds an add-on (all of which show up as "what builds" some
+  // type) or has an ability, like the Comsat Station's Scanner Sweep.
+  static const std::set<int> makers = [] {
+    std::set<int> m;
+    for (UnitType t : UnitTypes::allUnitTypes()) m.insert(t.whatBuilds().first.getID());
+    return m;
+  }();
   auto producer = [building](Unit u) {
     const UnitType t = u->getType();
-    return building(u) && (t.canProduce() || !t.researchesWhat().empty() || !t.upgradesWhat().empty());
+    return building(u) && (t.canProduce() || makers.count(t.getID()) || !t.researchesWhat().empty() ||
+                           !t.upgradesWhat().empty() || !t.abilities().empty());
   };
   auto worker = [own](Unit u) { return own(u) && u->getType().isWorker() && u->isCompleted(); };
   auto idleWorker = [worker](Unit u) { return worker(u) && u->isIdle(); };
