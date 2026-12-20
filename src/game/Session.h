@@ -77,6 +77,10 @@ class Session {
   // ---- commands & menus (Commands.cpp)
   void command(char which, bool queue);
   void openActionMenu();
+  // Zerg: morph up to `count` larvae at once (as many as you can afford),
+  // from the commanded Hatcheries first, like selecting several larvae.
+  void trainFromLarvae(BWAPI::UnitType type, int count);
+  std::vector<BWAPI::Unit> freeLarvae() const;
   // Why `t` can't be made right now ("needs a Machine Shop on this Factory,
   // not enough gas"), or "" if it can. `producer` may be null.
   std::string whyUnavailable(BWAPI::UnitType t, BWAPI::Unit producer) const;

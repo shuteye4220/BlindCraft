@@ -810,3 +810,12 @@ NEEDS_RESEARCH=needs {0} researched
 NOT_ENOUGH_MINERALS_SHORT=not enough minerals
 NOT_ENOUGH_GAS_SHORT=not enough gas
 NOT_ENOUGH_SUPPLY_SHORT=not enough supply
+
+# ---- larvae
+STATUS_LARVAE={0} larvae
+STATUS_ONE_LARVA=1 larva
+LARVAE_FREE={0} larvae free
+ONE_LARVA_FREE=1 larva free
+EVERY_LARVA_ITEM={0} on every larva, {1} free
+LARVAE_STARTED={0} larvae morphing into {1}
+LARVAE_LEFT_UNPAID={0} larvae left: not enough to pay for more

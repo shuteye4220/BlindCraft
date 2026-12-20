@@ -2,6 +2,13 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.34
+
+- **Larvae**: Hatcheries, Lairs and Hives say how many larvae they have, and
+  units made from larvae say how many are free. A new order, "Drone on
+  every larva" (and so on for each unit), morphs all free larvae at once,
+  as many as you can afford, from the Hatcheries you command first.
+
 ## v0.1.0-alpha.33
 
 - **Loading and unloading as separate orders**, like SoundRTS: transports

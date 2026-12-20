@@ -288,6 +288,13 @@ Menu Session::actionMenu(const std::vector<Unit>& units) {
       std::string label = d_.name(t) + ", " + d_.cost(t);
       if (!Broodwar->canMake(t, fromLarva ? nullptr : producer))
         label += ", " + whyUnavailable(t, fromLarva ? nullptr : producer);
+      if (fromLarva) {
+        const int larvae = static_cast<int>(freeLarvae().size());
+        label += ", " + (larvae == 1 ? ctx_.t("ONE_LARVA_FREE") : ctx_.t("LARVAE_FREE", {arg(larvae)}));
+        if (larvae >= 2 && Broodwar->canMake(t))
+          page.items.push_back({ctx_.t("EVERY_LARVA_ITEM", {d_.name(t), arg(larvae)}),
+                                [this, t] { trainFromLarvae(t, 99); }, true});
+      }
       if (t.isAddon()) {
         page.items.push_back({ctx_.t("ADDON_ITEM", {label}), [this, units, t, pt] {
           for (Unit u : units)
@@ -696,6 +703,47 @@ Unit Session::transportFor(Unit u) const {
     }
   }
   return best;
+}
+
+std::vector<Unit> Session::freeLarvae() const {
+  std::vector<Unit> out, later;
+  Player me = Broodwar->self();
+  if (!me) return out;
+  for (Unit h : me->getUnits()) {
+    if (!h->isCompleted() || !h->getType().producesLarva()) continue;
+    const bool chosen = std::find(selection_.begin(), selection_.end(), h) != selection_.end();
+    for (Unit l : h->getLarva())
+      if (l->exists() && l->getType() == UnitTypes::Zerg_Larva) (chosen ? out : later).push_back(l);
+  }
+  out.insert(out.end(), later.begin(), later.end());
+  return out;
+}
+
+void Session::trainFromLarvae(UnitType type, int count) {
+  Player me = Broodwar->self();
+  if (!me) return;
+  // How many can be paid for: minerals, gas and supply (a Zergling egg
+  // holds two, so it needs supply for both).
+  const int eggSupply = type.supplyRequired() * (type.isTwoUnitsInOneEgg() ? 2 : 1);
+  int afford = count;
+  if (type.mineralPrice() > 0) afford = std::min(afford, me->minerals() / type.mineralPrice());
+  if (type.gasPrice() > 0) afford = std::min(afford, me->gas() / type.gasPrice());
+  if (eggSupply > 0) afford = std::min(afford, (me->supplyTotal() - me->supplyUsed()) / eggSupply);
+  const auto larvae = freeLarvae();
+  int n = 0;
+  for (Unit l : larvae) {
+    if (n >= afford) break;
+    if (l->train(type)) ++n;  // each order goes to a different larva, so they start together
+  }
+  if (n == 0) {
+    ctx_.audio.error();
+    ctx_.sayText(d_.name(type) + ", " + whyUnavailable(type, nullptr));
+    return;
+  }
+  voiceYes();
+  std::string text = ctx_.t("LARVAE_STARTED", {arg(n), d_.counted(type, n * (type.isTwoUnitsInOneEgg() ? 2 : 1))});
+  if (n < static_cast<int>(larvae.size()) && n < count) text += " " + ctx_.t("LARVAE_LEFT_UNPAID", {arg(static_cast<int>(larvae.size()) - n)});
+  ctx_.sayText(text);
 }
 
 } // namespace bc

@@ -74,6 +74,13 @@ this square and unload everyone there". With soldiers commanded: "Get in a
 transport or Bunker" boards the Tab target, or the nearest of yours with
 room within about three squares.
 
+Zerg: a Hatchery, Lair or Hive says how many larvae it has ("Hatchery 1, 3
+larvae"), and each unit made from larvae says how many are free. With two or
+more free, A also offers "Drone on every larva": all the larvae morph at
+once, like selecting several larvae in StarCraft, as many as you can pay
+for, from the Hatcheries you command first. Enter on the single "Drone"
+order again and again works too, one larva each time.
+
 Orders and buildings you can't make yet say why: "Siege Tank, 150 minerals,
 100 gas, needs a Machine Shop on this Factory", "needs a Factory", "needs
 Lurker Aspect researched", "not enough gas".

@@ -120,6 +120,10 @@ std::string Describer::status(Unit u) const {
   if (u->isPatrolling()) return ctx_.t("STATUS_PATROLLING");
   if (u->isHoldingPosition()) return ctx_.t("STATUS_HOLDING");
   if (u->isMoving()) return ctx_.t("STATUS_MOVING");
+  if (u->getType().producesLarva() && u->getPlayer() == Broodwar->self()) {
+    const int n = static_cast<int>(u->getLarva().size());
+    return n == 1 ? ctx_.t("STATUS_ONE_LARVA") : ctx_.t("STATUS_LARVAE", {arg(n)});
+  }
   if (u->getType().spaceProvided() > 0 && u->getPlayer() == Broodwar->self()) {
     const int n = static_cast<int>(u->getLoadedUnits().size());
     if (n > 0) return ctx_.t("STATUS_CARRYING", {arg(n)});
