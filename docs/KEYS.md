@@ -47,6 +47,15 @@ square you're on.
 | 2 to 5 | Go to marker 2 to 5 |
 | \` (backquote) | The square of the last alert ("under attack") |
 
+Fog of war works as in StarCraft: once ground is explored, its mineral
+fields and geysers stay known, and enemy buildings are remembered where you
+last saw them. When a square isn't in sight, its summary adds what was seen
+there earlier ("seen earlier: 8 Mineral Fields, enemy Gateway", and with
+slash about how much was left), since it may have changed; units in the fog
+aren't shown. Shift+Page and Ctrl+Page include remembered resources and
+enemy buildings. Memory is cleared for a spot once you see it again and the
+thing is gone.
+
 ### Targets
 
 | Key | What it does |

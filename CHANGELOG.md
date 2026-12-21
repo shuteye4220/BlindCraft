@@ -2,6 +2,14 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.42
+
+- **Fog of war memory, as in StarCraft**: resources on explored ground and
+  enemy buildings you've seen are remembered when out of sight. Square
+  summaries say what was "seen earlier" there, and the resource and enemy
+  square lists (Shift+Page, Ctrl+Page) include them. Before, BlindCraft only
+  described what was in sight right now.
+
 ## v0.1.0-alpha.41
 
 - **Building placement sound**: when a build order is accepted, StarCraft's

@@ -260,4 +260,50 @@ void Session::checkMoveJobs() {
   }
 }
 
+// Once a second. StarCraft keeps showing what you've seen under the fog of
+// war: mineral fields and geysers on explored ground (as last seen), and
+// enemy buildings where they stood, until you look again.
+void Session::updateFogMemory() {
+  Player me = Broodwar->self();
+  if (!me) return;
+  // What can be seen now replaces the memory of it.
+  for (Unit u : Broodwar->getAllUnits()) {
+    if (!u->exists() || !u->isVisible()) continue;
+    const UnitType t = u->getType();
+    const bool res = t.isMineralField() || t == UnitTypes::Resource_Vespene_Geyser;
+    const bool enemyBuilding = t.isBuilding() && u->getPlayer() && me->isEnemy(u->getPlayer());
+    if (!res && !enemyBuilding) continue;
+    remembered_[u->getID()] = {t, u->getTilePosition(), u->getResources(), enemyBuilding};
+  }
+  // Resources on explored ground are known even before a unit looks at them
+  // closely (StarCraft draws them once the ground is explored).
+  for (const auto* list : {&Broodwar->getStaticMinerals(), &Broodwar->getStaticGeysers()})
+    for (Unit u : *list) {
+      if (remembered_.count(u->getID())) continue;
+      const TilePosition p = u->getInitialTilePosition();
+      if (Broodwar->isExplored(p)) remembered_[u->getID()] = {u->getInitialType(), p, u->getInitialResources(), false};
+    }
+  // Looked again and it's gone (mined out, destroyed, lifted off): forget it.
+  for (auto it = remembered_.begin(); it != remembered_.end();) {
+    Unit u = Broodwar->getUnit(it->first);
+    const bool seenNow = u && u->exists() && u->isVisible();
+    if (!seenNow && Broodwar->isVisible(it->second.tile)) it = remembered_.erase(it);
+    else ++it;
+  }
+  if (remembered_.size() > 5000) remembered_.clear();
+}
+
+std::vector<Session::Remembered> Session::rememberedOnSquare(int sx, int sy) const {
+  std::vector<Remembered> out;
+  const int s = squareSize();
+  for (const auto& e : remembered_) {
+    Unit u = Broodwar->getUnit(e.first);
+    if (u && u->exists() && u->isVisible()) continue;  // seen now: described as it is
+    const Remembered& r = e.second;
+    const int cx = r.tile.x + r.type.tileWidth() / 2, cy = r.tile.y + r.type.tileHeight() / 2;
+    if (cx / s == sx && cy / s == sy) out.push_back(r);
+  }
+  return out;
+}
+
 } // namespace bc

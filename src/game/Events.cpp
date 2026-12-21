@@ -74,6 +74,7 @@ void Session::onEvent(const Event& e) {
       Unit u = e.getUnit();
       if (!u || ignoredType(u->getType())) break;
       seenEnemies_.erase(u->getID());
+      remembered_.erase(u->getID());
       if (battleDeath(u)) break;  // counted in the battle's report
       if (u->getPlayer() == me) {
         batcher_.add(ctx_.nowMs, "lost", d_.name(u->getType()), u->getTilePosition().x,
@@ -148,6 +149,7 @@ void Session::tick() {
   checkBuildJobs();
   checkTransports();
   checkMoveJobs();
+  updateFogMemory();
   runHelpers();
   // Battle summaries replace the separate "under attack" alerts.
   if (!helperOn("battles")) checkUnderAttack();

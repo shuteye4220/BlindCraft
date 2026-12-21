@@ -878,3 +878,8 @@ CUE_CANT_READ=That sound couldn't be read
 CUE_PLACED=Building placed
 CUE_RACE_SOUND=each race's own StarCraft placement sound
 CUE_USE_RACE_SOUND=Use each race's own StarCraft placement sound
+
+# ---- fog of war
+SQUARE_SEEN_EARLIER=seen earlier: {0}
+SQUARE_SEEN_RESOURCES=about {0} resources left when last seen
+SQUARE_FOGGED=not in sight

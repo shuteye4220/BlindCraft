@@ -131,6 +131,19 @@ class Session {
   // Where a unit really is: a loaded unit is where its transport is.
   static BWAPI::TilePosition placeOf(BWAPI::Unit u);
 
+  // ---- fog of war memory (Tracking.cpp), as StarCraft shows it: resources
+  // on explored ground, and enemy buildings where you last saw them.
+  struct Remembered {
+    BWAPI::UnitType type;
+    BWAPI::TilePosition tile;
+    int resources = 0;
+    bool enemy = false;
+  };
+  std::map<int, Remembered> remembered_;  // unit id -> last sight
+  void updateFogMemory();
+  // Things remembered on the square that can't be seen right now.
+  std::vector<Remembered> rememberedOnSquare(int sx, int sy) const;
+
   // ---- following and markers (RtsControls.cpp)
   bool follow_ = false;  // Space: the view follows who you command, like SoundRTS
   uint64_t lastFollowMs_ = 0;

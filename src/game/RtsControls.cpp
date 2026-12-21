@@ -155,8 +155,33 @@ void Session::describeSquare(bool full) {
   if (!enemy.empty()) text += ", " + ctx_.t("SQUARE_ENEMY", {list(enemy, orderEnemy)});
   if (!other.empty()) text += ", " + list(other, orderOther);
   if (!res.empty()) text += ", " + list(res, orderRes);
-  if (units.empty()) text += ", " + d_.terrainName(cursor_);
+  // Under the fog of war: what was seen here before (it may have changed).
+  const auto memory = rememberedOnSquare(squareX_, squareY_);
+  if (!memory.empty()) {
+    std::map<std::string, std::pair<UnitType, int>> seen;
+    std::vector<std::string> order;
+    int minerals = 0;
+    for (const auto& r : memory) {
+      const std::string key = (r.enemy ? "e" : "n") + r.type.getName();
+      auto& e = seen[key];
+      if (e.second++ == 0) {
+        e.first = r.type;
+        order.push_back(key);
+      }
+      minerals += r.resources;
+    }
+    std::string list;
+    for (const auto& k : order) {
+      std::string item = d_.counted(seen[k].first, seen[k].second);
+      if (k[0] == 'e') item = ctx_.t("ENEMY_PREFIX", {item});
+      list += (list.empty() ? "" : ", ") + item;
+    }
+    text += ", " + ctx_.t("SQUARE_SEEN_EARLIER", {list});
+    if (full && minerals > 0) text += ", " + ctx_.t("SQUARE_SEEN_RESOURCES", {arg(minerals)});
+  }
+  if (units.empty() && memory.empty()) text += ", " + d_.terrainName(cursor_);
   else if (full) text += ". " + d_.terrainName(cursor_);
+  if (!Broodwar->isVisible(cursor_) && units.empty()) text += ", " + ctx_.t("SQUARE_FOGGED");
   const std::string build = squareBuildNote(squareX_, squareY_);
   if (!build.empty()) text += ", " + build;
   if (full) {
@@ -179,6 +204,12 @@ void Session::cycleSquares(int dir, int kind) {
       for (int sx = 0; sx < squaresX(); ++sx)
         if (!Broodwar->isExplored(squareCentre(sx, sy))) wanted.insert({sy, sx});
   } else {
+    if (kind == 1 || kind == 2)  // remembered under the fog of war too
+      for (const auto& e : remembered_) {
+        if ((kind == 1) != e.second.enemy) continue;
+        const Remembered& r = e.second;
+        wanted.insert({(r.tile.y + r.type.tileHeight() / 2) / s, (r.tile.x + r.type.tileWidth() / 2) / s});
+      }
     for (Unit u : Broodwar->getAllUnits()) {
       if (!u->exists() || !u->isVisible() || isClutter(u->getType())) continue;
       const bool match = kind == 0   ? u->getPlayer() == me
