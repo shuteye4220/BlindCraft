@@ -77,21 +77,61 @@ void Session::command(char which, bool queue) {
                       (target->getType().isMineralField() || target->getType().isRefinery() ||
                        target->getType().isResourceDepot());
   noteManual(units, !toWork);
+  // Going to a place (not a unit): each unit gets its own spot, spread over
+  // your square (or around the tile, zoomed in), biggest units nearest the
+  // middle, so a group doesn't jam on one point.
+  const bool toPlace = (which == 'M' || which == 'P' || (which == 'A' && !enemyTarget) || (which == 'G' && !target));
+  std::vector<Position> spots(units.size(), pos);
+  if (toPlace && units.size() > 1) {
+    const bool square = rts_ && !zoom_;
+    spots = spreadSpots(units, square ? squareCentre(squareX_, squareY_) : cursor_, square ? squareSize() / 2 : 4);
+  }
+  // Any order ends the follow-up of an earlier move for these units
+  // (a move or attack-move starts a new one below).
+  for (auto& j : moveJobs_)
+    j.units.erase(std::remove_if(j.units.begin(), j.units.end(),
+                                 [&](const std::pair<int, Position>& e) {
+                                   return std::any_of(units.begin(), units.end(), [&](Unit u) { return u->getID() == e.first; });
+                                 }),
+                  j.units.end());
+  // Ground units with no way there on foot are told so, not sent.
+  std::vector<std::string> noPath;
   int accepted = 0;
-  for (Unit u : units) {
+  std::vector<Unit> sent;
+  std::vector<Position> sentSpots;
+  for (size_t i = 0; i < units.size(); ++i) {
+    Unit u = units[i];
+    const Position to = spots[i];
+    if (toPlace && !u->isFlying() && !u->getType().isBuilding() && !u->hasPath(to)) {
+      if (noPath.size() < 6) noPath.push_back(unitName(u));
+      continue;
+    }
     bool ok = false;
     switch (which) {
-      case 'A': ok = enemyTarget ? u->attack(target, queue) : u->attack(pos, queue); break;
-      case 'M': ok = u->move(pos, queue); break;
-      case 'P': ok = u->patrol(pos, queue); break;
+      case 'A': ok = enemyTarget ? u->attack(target, queue) : u->attack(to, queue); break;
+      case 'M': ok = u->move(to, queue); break;
+      case 'P': ok = u->patrol(to, queue); break;
       case 'S': ok = u->stop(queue); break;
       case 'D': ok = u->holdPosition(queue); break;
-      case 'G': ok = target ? u->rightClick(target, queue) : u->rightClick(pos, queue); break;
+      case 'G': ok = target ? u->rightClick(target, queue) : u->rightClick(to, queue); break;
       default: break;
     }
-    if (ok) ++accepted;
+    if (ok) {
+      ++accepted;
+      sent.push_back(u);
+      sentSpots.push_back(to);
+    }
   }
+  if (!noPath.empty()) {
+    std::string who;
+    for (const auto& n : noPath) who += (who.empty() ? "" : ", ") + n;
+    ctx_.audio.error();
+    ctx_.announce("NO_GROUND_PATH", {who, d_.where(cursor_)});
+  }
+  if ((which == 'M' || (which == 'A' && !enemyTarget) || (which == 'G' && !target)) && !sent.empty() && !queue)
+    trackMove(sent, sentSpots, rts_ && !zoom_ ? squareName(squareX_, squareY_) : d_.where(cursor_));
   if (accepted == 0) {
+    if (!noPath.empty()) return;  // already said why
     ctx_.audio.error();
     ctx_.sayText(d_.lastError());
     return;
@@ -139,6 +179,20 @@ Menu Session::actionMenu(const std::vector<Unit>& units) {
   // ---- page 1: orders that apply to the whole selection
   MenuPage orders{ctx_.t("PAGE_ORDERS"), {}};
   auto any = [&](auto pred) { return std::any_of(units.begin(), units.end(), pred); };
+  // Units inside a Bunker or transport: let them out (the transport does it).
+  std::map<Unit, int> inside;
+  for (Unit u : units)
+    if (u->isLoaded() && u->getTransport()) ++inside[u->getTransport()];
+  for (const auto& in : inside) {
+    Unit t = in.first;
+    orders.items.push_back({ctx_.t("ACTION_UNLOAD_FROM", {unitName(t)}),
+                            [this, units, t] {
+                              int n = 0;
+                              for (Unit u : units)
+                                if (u->exists() && u->isLoaded() && u->getTransport() == t && t->unload(u)) ++n;
+                              reportResult(n > 0, ctx_.t("UNLOADING", {arg(n)}));
+                            }});
+  }
   const bool mobile = any([](Unit u) { return !u->getType().isBuilding() || u->isLifted(); });
   if (mobile) {
     orders.items.push_back({ctx_.t("ACTION_MOVE"), [this] { command('M', false); }});
@@ -173,6 +227,112 @@ Menu Session::actionMenu(const std::vector<Unit>& units) {
   addAll("ACTION_CLOAK", [](Unit u) { return u->canCloak(); }, [](Unit u) { return u->cloak(); }, "ORDER_DONE");
   addAll("ACTION_DECLOAK", [](Unit u) { return u->canDecloak(); }, [](Unit u) { return u->decloak(); }, "ORDER_DONE");
   addAll("ACTION_UNLOAD_ALL", [](Unit u) { return u->canUnloadAll(); }, [](Unit u) { return u->unloadAll(); }, "ORDER_DONE");
+  // ---- SCVs repair machines and Terran buildings (yours or an ally's)
+  if (any([](Unit u) { return u->getType() == UnitTypes::Terran_SCV; })) {
+    orders.items.push_back({ctx_.t("ACTION_REPAIR"), [this, units] {
+      std::vector<Unit> candidates;
+      if (target_ && target_->exists()) candidates.push_back(target_);
+      for (Unit u : rts_ && !zoom_ ? squareUnits(squareX_, squareY_) : d_.unitsOnTile(cursor_)) candidates.push_back(u);
+      // Most damaged first, after the Tab target.
+      std::stable_sort(candidates.begin() + (target_ && target_->exists() ? 1 : 0), candidates.end(),
+                       [](Unit a, Unit b) {
+                         return a->getHitPoints() * b->getType().maxHitPoints() <
+                                b->getHitPoints() * a->getType().maxHitPoints();
+                       });
+      for (Unit t : candidates) {
+        if (t->getHitPoints() >= t->getType().maxHitPoints()) continue;
+        int n = 0;
+        for (Unit u : units)
+          if (u->exists() && u->getType() == UnitTypes::Terran_SCV && u->canRepair(t) && u->repair(t)) ++n;
+        if (n > 0) {
+          noteManual(units, true);  // the autopilot leaves repairers alone until you send them back
+          reportResult(true, ctx_.t("REPAIRING", {arg(n), unitName(t)}));
+          return;
+        }
+      }
+      ctx_.audio.error();
+      ctx_.say("NOTHING_TO_REPAIR");
+    }});
+  }
+  // ---- loading, like SoundRTS's load and unload orders
+  const bool transports = any([](Unit u) { return u->getType().spaceProvided() > 0 && u->isCompleted(); });
+  // Overlords carry nothing until Ventral Sacs is researched.
+  const bool noSacs = Broodwar->self() && Broodwar->self()->getUpgradeLevel(UpgradeTypes::Ventral_Sacs) == 0 &&
+                      !any([](Unit u) { return u->getType().spaceProvided() > 0 && u->getType() != UnitTypes::Zerg_Overlord; });
+  if (transports && noSacs) {
+    orders.items.push_back({ctx_.t("ACTION_LOAD_TARGET") + ", " + ctx_.t("NEEDS_VENTRAL_SACS"), [this] {
+      ctx_.audio.error();
+      ctx_.say("OVERLORD_NEEDS_SACS");
+    }});
+  } else if (transports) {
+    // Just the Tab target: one unit of yours, chosen with Tab.
+    orders.items.push_back({ctx_.t("ACTION_LOAD_TARGET"), [this, units] {
+      if (!target_ || !target_->exists() || target_->getPlayer() != Broodwar->self()) {
+        ctx_.audio.error();
+        ctx_.say("LOAD_NEEDS_TARGET");
+        return;
+      }
+      for (Unit t : units)
+        if (t->exists() && t->getType().spaceProvided() > 0 && t->canLoad(target_) && t->load(target_)) {
+          reportResult(true, ctx_.t("LOADING_ONE", {unitName(target_), unitName(t)}));
+          return;
+        }
+      ctx_.audio.error();
+      ctx_.say("CANT_LOAD_TARGET", {unitName(target_)});
+    }});
+    // Everyone of yours on the square (zoomed in: on the tile).
+    orders.items.push_back({ctx_.t("ACTION_LOAD_HERE"), [this, units] {
+      std::vector<Unit> wanted = rts_ && !zoom_ ? squareUnits(squareX_, squareY_) : d_.unitsOnTile(cursor_);
+      int n = 0;
+      for (Unit t : units) {
+        if (!t->exists() || t->getType().spaceProvided() == 0) continue;
+        bool first = true;
+        for (Unit u : wanted) {
+          if (u == t || u->isLoaded() || u->getPlayer() != Broodwar->self() || !t->canLoad(u)) continue;
+          if (t->load(u, !first)) {
+            ++n;
+            first = false;
+          }
+        }
+      }
+      reportResult(n > 0, ctx_.t("LOADING", {arg(n)}));
+    }});
+    // Flying transports: go to the square (or target) and let everyone out there.
+    if (any([](Unit u) { return u->getType().spaceProvided() > 0 && u->getType().isFlyer(); })) {
+      orders.items.push_back({ctx_.t("ACTION_UNLOAD_THERE"), [this, units] {
+        const Position at = tileCentre(target_ && target_->exists() ? target_->getTilePosition() : cursor_);
+        int n = 0;
+        for (Unit t : units)
+          if (t->exists() && t->getType().isFlyer() && !t->getLoadedUnits().empty() && t->unloadAll(at)) ++n;
+        reportResult(n > 0, ctx_.t("UNLOADING_THERE", {d_.where(cursor_)}));
+      }});
+    }
+  }
+  const bool passengers = any([](Unit u) {
+    return !u->isLoaded() && !u->getType().isBuilding() && !u->getType().isFlyer() && u->getType().spaceRequired() <= 8;
+  });
+  if (passengers) {
+    orders.items.push_back({ctx_.t("ACTION_GET_IN"), [this, units] {
+      int n = 0;
+      std::string into;
+      for (Unit u : units) {
+        if (!u->exists() || u->isLoaded()) continue;
+        Unit t = (target_ && target_->exists() && target_->getPlayer() == Broodwar->self() &&
+                  target_->getType().spaceProvided() > 0 && target_->canLoad(u))
+                     ? target_
+                     : transportFor(u);
+        if (t && u->rightClick(t)) {
+          ++n;
+          into = unitName(t);
+        }
+      }
+      if (n > 0) reportResult(true, ctx_.t("GETTING_IN", {arg(n), into}));
+      else {
+        ctx_.audio.error();
+        ctx_.say("NO_TRANSPORT_ROOM");
+      }
+    }});
+  }
   addAll("ACTION_LIFT", [](Unit u) { return u->canLift(); }, [](Unit u) { return u->lift(); }, "ORDER_DONE");
   {
     const TilePosition c = cursor_;
@@ -214,7 +374,15 @@ Menu Session::actionMenu(const std::vector<Unit>& units) {
       if (!fromLarva && !direct) continue;
       if (pt.isWorker()) continue;  // workers build through the build menu
       std::string label = d_.name(t) + ", " + d_.cost(t);
-      if (!Broodwar->canMake(t, fromLarva ? nullptr : producer)) label += ", " + ctx_.t("UNAVAILABLE");
+      if (!Broodwar->canMake(t, fromLarva ? nullptr : producer))
+        label += ", " + whyUnavailable(t, fromLarva ? nullptr : producer);
+      if (fromLarva) {
+        const int larvae = static_cast<int>(freeLarvae().size());
+        label += ", " + (larvae == 1 ? ctx_.t("ONE_LARVA_FREE") : ctx_.t("LARVAE_FREE", {arg(larvae)}));
+        if (larvae >= 2 && Broodwar->canMake(t))
+          page.items.push_back({ctx_.t("EVERY_LARVA_ITEM", {d_.name(t), arg(larvae)}),
+                                [this, t] { trainFromLarvae(t, 99); }, true});
+      }
       if (t.isAddon()) {
         page.items.push_back({ctx_.t("ADDON_ITEM", {label}), [this, units, t, pt] {
           for (Unit u : units)
@@ -295,6 +463,60 @@ void Session::useTech(TechType tech) {
   pruneSelection();
   auto units = commandUnits();
   const Position pos = tileCentre(cursor_);
+  // Archons: pair the commanded Templars with each other (nearest first),
+  // or one commanded Templar with the nearest other of yours.
+  if (tech == TechTypes::Archon_Warp || tech == TechTypes::Dark_Archon_Meld) {
+    const UnitType kind = tech == TechTypes::Archon_Warp ? UnitTypes::Protoss_High_Templar
+                                                         : UnitTypes::Protoss_Dark_Templar;
+    std::vector<Unit> pool;
+    for (Unit u : units)
+      if (u->exists() && u->getType() == kind && u->isCompleted()) pool.push_back(u);
+    if (pool.size() == 1 && Broodwar->self()) {
+      Unit partner = nullptr;
+      int bestD = INT_MAX;
+      for (Unit o : Broodwar->self()->getUnits()) {
+        if (o == pool[0] || o->getType() != kind || !o->isCompleted() || o->isLoaded()) continue;
+        const int d = o->getDistance(pool[0]);
+        if (d < bestD) {
+          bestD = d;
+          partner = o;
+        }
+      }
+      if (partner) pool.push_back(partner);
+    }
+    int merging = 0;
+    std::vector<bool> used(pool.size(), false);
+    for (size_t i = 0; i < pool.size(); ++i) {
+      if (used[i]) continue;
+      size_t best = pool.size();
+      int bestD = INT_MAX;
+      for (size_t j = i + 1; j < pool.size(); ++j) {
+        if (used[j] || !pool[i]->canUseTechUnit(tech, pool[j])) continue;
+        const int d = pool[i]->getDistance(pool[j]);
+        if (d < bestD) {
+          bestD = d;
+          best = j;
+        }
+      }
+      if (best == pool.size()) continue;
+      if (pool[i]->useTech(tech, pool[best])) {
+        used[i] = used[best] = true;
+        ++merging;
+      }
+    }
+    const int left = static_cast<int>(std::count(used.begin(), used.end(), false));
+    if (merging == 0) {
+      ctx_.audio.error();
+      ctx_.say(pool.size() < 2 ? "ARCHON_NO_PARTNER" : "ARCHON_CANT", {d_.name(kind)});
+      return;
+    }
+    voiceYes();
+    const UnitType result = tech == TechTypes::Archon_Warp ? UnitTypes::Protoss_Archon : UnitTypes::Protoss_Dark_Archon;
+    std::string text = ctx_.t("ARCHONS_MERGING", {d_.counted(result, merging)});
+    if (left > 0) text += " " + ctx_.t("ARCHON_LEFT_OVER", {d_.counted(kind, left)});
+    ctx_.sayText(text);
+    return;
+  }
   if (!tech.targetsPosition() && !tech.targetsUnit()) {
     int n = 0;
     for (Unit u : units)
@@ -314,10 +536,26 @@ void Session::useTech(TechType tech) {
     return;
   }
   if (tech.targetsUnit()) {
-    for (Unit target : d_.unitsOnTile(cursor_)) {
-      if (caster->canUseTechUnit(tech, target)) {
+    // The Tab target first, then the tile you're on, then (on a square)
+    // anything on the square: enemies first, nearest the caster.
+    std::vector<Unit> candidates;
+    if (target_ && target_->exists()) candidates.push_back(target_);
+    for (Unit u : d_.unitsOnTile(cursor_)) candidates.push_back(u);
+    if (rts_ && !zoom_) {
+      auto sq = squareUnits(squareX_, squareY_);
+      Player me = Broodwar->self();
+      std::stable_sort(sq.begin(), sq.end(), [&](Unit a, Unit b) {
+        const bool ea = me && a->getPlayer() && a->getPlayer()->isEnemy(me);
+        const bool eb = me && b->getPlayer() && b->getPlayer()->isEnemy(me);
+        if (ea != eb) return ea;
+        return a->getDistance(caster) < b->getDistance(caster);
+      });
+      candidates.insert(candidates.end(), sq.begin(), sq.end());
+    }
+    for (Unit target : candidates) {
+      if (target != caster && caster->canUseTechUnit(tech, target)) {
         reportResult(caster->useTech(tech, target),
-                     ctx_.t("TECH_ON_UNIT", {d_.name(tech), d_.name(target->getType())}));
+                     ctx_.t("TECH_ON_UNIT", {d_.name(tech), d_.unitLine(target, false).substr(0, d_.unitLine(target, false).find(", "))}));
         return;
       }
     }
@@ -407,6 +645,7 @@ void Session::placeBuilding(Unit worker, UnitType type) {
   }
   noteManual({worker}, false);
   trackBuild(worker, type, spot);
+  playPlacedSound(type, spot);
   const Bearing b = bearing(cursor_.x, cursor_.y, spot.x + type.tileWidth() / 2,
                             spot.y + type.tileHeight() / 2, 1);
   const std::string offset = b.dir == Compass::Here
@@ -428,15 +667,17 @@ void Session::openBuildMenu() {
 MenuPage Session::buildPage() {
   Player me = Broodwar->self();
   if (!me) return {};
-  Race race = me->getRace();
+  // Every kind of worker you command (a Mind Controlled SCV or Drone
+  // builds its own race's buildings); with none, your race's worker.
+  std::set<int> workers;
   for (Unit u : selection_)
-    if (u->exists() && u->getType().isWorker()) race = u->getType().getRace();
-  const UnitType worker = race.getWorker();
+    if (u->exists() && u->getType().isWorker()) workers.insert(u->getType().getID());
+  if (workers.empty()) workers.insert(me->getRace().getWorker().getID());
   MenuPage page{ctx_.t("MENU_BUILD"), {}};
   for (UnitType t : UnitTypes::allUnitTypes()) {
-    if (t.whatBuilds().first != worker || !t.isBuilding() || t.isAddon() || t.isHero()) continue;
+    if (!workers.count(t.whatBuilds().first.getID()) || !t.isBuilding() || t.isAddon() || t.isHero()) continue;
     std::string label = d_.name(t) + ", " + d_.cost(t);
-    if (!Broodwar->canMake(t)) label += ", " + ctx_.t("UNAVAILABLE");
+    if (!Broodwar->canMake(t)) label += ", " + whyUnavailable(t, nullptr);
     page.items.push_back({label, [this, t] {
       Unit w = pickWorker(t);
       if (!w) {
@@ -496,7 +737,8 @@ void Session::train(UnitType type) {
       ctx_.say("NEED_GAS", {arg(type.gasPrice() - me->gas())});
       return;
     }
-    if (type.supplyRequired() > 0 && me->supplyUsed() + type.supplyRequired() > me->supplyTotal()) {
+    if (type.supplyRequired() > 0 &&
+        me->supplyUsed(type.getRace()) + type.supplyRequired() > me->supplyTotal(type.getRace())) {
       ctx_.say("NEED_SUPPLY");
       return;
     }
@@ -551,7 +793,7 @@ void Session::openProductionMenu() {
     if (!larva && from.getRace() == Races::Zerg && !from.isBuilding()) continue;  // Lurker etc.: morphs
     if (t == UnitTypes::Protoss_Interceptor || t == UnitTypes::Protoss_Scarab) continue;
     std::string label = d_.name(t) + ", " + d_.cost(t);
-    if (!Broodwar->canMake(t)) label += ", " + ctx_.t("UNAVAILABLE");
+    if (!Broodwar->canMake(t)) label += ", " + whyUnavailable(t, nullptr);
     units.items.push_back({label, [this, t] { train(t); }, true});
   }
   for (TechType tech : TechTypes::allTechTypes()) {
@@ -573,6 +815,149 @@ void Session::openProductionMenu() {
   }
   menu.pages = {std::move(units), std::move(techs), std::move(ups)};
   openMenu(std::move(menu));
+}
+
+std::string Session::whyUnavailable(UnitType t, Unit producer) const {
+  Player me = Broodwar->self();
+  if (!me) return ctx_.t("UNAVAILABLE");
+  std::vector<std::string> why;
+  const UnitType from = t.whatBuilds().first;
+  for (const auto& req : t.requiredUnits()) {
+    const UnitType r = req.first;
+    if (r == from) continue;  // the building or worker making it
+    if (r.isAddon() && r.whatBuilds().first == from) {
+      // Needs the add-on on the very building that makes it.
+      const bool has = producer ? (producer->getAddon() && producer->getAddon()->getType() == r &&
+                                   producer->getAddon()->isCompleted())
+                                : me->completedUnitCount(r) > 0;
+      if (!has)
+        why.push_back(producer ? ctx_.t("NEEDS_ADDON_ON", {d_.name(r), d_.name(from)})
+                               : ctx_.t("NEEDS_ADDON", {d_.name(r), d_.name(from)}));
+    } else if (me->completedUnitCount(r) == 0) {
+      why.push_back(ctx_.t("NEEDS_A", {d_.name(r)}));
+    }
+  }
+  if (me->completedUnitCount(from) == 0 && from != UnitTypes::Zerg_Larva && !from.isWorker())
+    why.push_back(ctx_.t("NEEDS_A", {d_.name(from)}));
+  if (t.requiredTech() != TechTypes::None && !me->hasResearched(t.requiredTech()))
+    why.push_back(ctx_.t("NEEDS_RESEARCH", {d_.name(t.requiredTech())}));
+  if (me->minerals() < t.mineralPrice()) why.push_back(ctx_.t("NOT_ENOUGH_MINERALS_SHORT"));
+  if (me->gas() < t.gasPrice()) why.push_back(ctx_.t("NOT_ENOUGH_GAS_SHORT"));
+  // Supply is kept per race: Zerg units need Zerg supply, even for a Protoss player.
+  if (t.supplyRequired() > 0 && me->supplyUsed(t.getRace()) + t.supplyRequired() > me->supplyTotal(t.getRace()))
+    why.push_back(me->getRace() == t.getRace() ? ctx_.t("NOT_ENOUGH_SUPPLY_SHORT")
+                                               : ctx_.t("NOT_ENOUGH_RACE_SUPPLY", {d_.name(t.getRace()),
+                                                                                  d_.name(t.getRace().getSupplyProvider())}));
+  if (why.empty()) return ctx_.t("UNAVAILABLE");
+  std::string out;
+  for (const auto& w : why) out += (out.empty() ? "" : ", ") + w;
+  return out;
+}
+
+Unit Session::transportFor(Unit u) const {
+  Player me = Broodwar->self();
+  if (!me) return nullptr;
+  Unit best = nullptr;
+  int bestD = 3 * squareSize() * 32;  // within about three squares
+  for (Unit t : me->getUnits()) {
+    if (!t->isCompleted() || t->getType().spaceProvided() == 0 || !t->canLoad(u)) continue;
+    const int d = u->getDistance(t);
+    if (d < bestD) {
+      bestD = d;
+      best = t;
+    }
+  }
+  return best;
+}
+
+std::vector<Unit> Session::freeLarvae() const {
+  std::vector<Unit> out, later;
+  Player me = Broodwar->self();
+  if (!me) return out;
+  for (Unit h : me->getUnits()) {
+    if (!h->isCompleted() || !h->getType().producesLarva()) continue;
+    const bool chosen = std::find(selection_.begin(), selection_.end(), h) != selection_.end();
+    for (Unit l : h->getLarva())
+      if (l->exists() && l->getType() == UnitTypes::Zerg_Larva) (chosen ? out : later).push_back(l);
+  }
+  out.insert(out.end(), later.begin(), later.end());
+  return out;
+}
+
+void Session::trainFromLarvae(UnitType type, int count) {
+  Player me = Broodwar->self();
+  if (!me) return;
+  // How many can be paid for: minerals, gas and supply (a Zergling egg
+  // holds two, so it needs supply for both).
+  const int eggSupply = type.supplyRequired() * (type.isTwoUnitsInOneEgg() ? 2 : 1);
+  int afford = count;
+  if (type.mineralPrice() > 0) afford = std::min(afford, me->minerals() / type.mineralPrice());
+  if (type.gasPrice() > 0) afford = std::min(afford, me->gas() / type.gasPrice());
+  if (eggSupply > 0)
+    afford = std::min(afford, (me->supplyTotal(type.getRace()) - me->supplyUsed(type.getRace())) / eggSupply);
+  const auto larvae = freeLarvae();
+  int n = 0;
+  for (Unit l : larvae) {
+    if (n >= afford) break;
+    if (l->train(type)) ++n;  // each order goes to a different larva, so they start together
+  }
+  if (n == 0) {
+    ctx_.audio.error();
+    ctx_.sayText(d_.name(type) + ", " + whyUnavailable(type, nullptr));
+    return;
+  }
+  voiceYes();
+  std::string text = ctx_.t("LARVAE_STARTED", {arg(n), d_.counted(type, n * (type.isTwoUnitsInOneEgg() ? 2 : 1))});
+  if (n < static_cast<int>(larvae.size()) && n < count) text += " " + ctx_.t("LARVAE_LEFT_UNPAID", {arg(static_cast<int>(larvae.size()) - n)});
+  ctx_.sayText(text);
+}
+
+std::vector<Position> Session::spreadSpots(const std::vector<Unit>& units, TilePosition centre, int radius) const {
+  std::vector<Position> out(units.size(), Position(centre.x * 32 + 16, centre.y * 32 + 16));
+  // Candidate tiles, nearest the middle first.
+  std::vector<TilePosition> tiles;
+  for (int dy = -radius; dy <= radius; ++dy)
+    for (int dx = -radius; dx <= radius; ++dx) {
+      const TilePosition t(centre.x + dx, centre.y + dy);
+      if (t.isValid()) tiles.push_back(t);
+    }
+  std::sort(tiles.begin(), tiles.end(), [&](TilePosition a, TilePosition b) {
+    return a.getApproxDistance(centre) < b.getApproxDistance(centre);
+  });
+  auto walkable = [](TilePosition t) {
+    for (int y = 0; y < 4; ++y)
+      for (int x = 0; x < 4; ++x)
+        if (!Broodwar->isWalkable(t.x * 4 + x, t.y * 4 + y)) return false;
+    return true;
+  };
+  // Biggest first, so they get the open middle.
+  std::vector<size_t> order(units.size());
+  for (size_t i = 0; i < order.size(); ++i) order[i] = i;
+  std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+    return units[a]->getType().width() * units[a]->getType().height() >
+           units[b]->getType().width() * units[b]->getType().height();
+  });
+  std::set<std::pair<int, int>> takenGround, takenAir;
+  for (size_t idx : order) {
+    Unit u = units[idx];
+    const bool air = u->isFlying();
+    auto& taken = air ? takenAir : takenGround;
+    const int k = std::max(1, (std::max(u->getType().width(), u->getType().height()) + 31) / 32);
+    for (TilePosition t : tiles) {
+      bool ok = true;
+      for (int y = 0; y < k && ok; ++y)
+        for (int x = 0; x < k && ok; ++x) {
+          const TilePosition c(t.x + x, t.y + y);
+          if (!c.isValid() || taken.count({c.x, c.y}) || (!air && !walkable(c))) ok = false;
+        }
+      if (!ok) continue;
+      for (int y = 0; y < k; ++y)
+        for (int x = 0; x < k; ++x) taken.insert({t.x + x, t.y + y});
+      out[idx] = Position(t.x * 32 + k * 16, t.y * 32 + k * 16);
+      break;
+    }
+  }
+  return out;
 }
 
 } // namespace bc

@@ -80,7 +80,42 @@ std::string Describer::health(Unit u) const {
   return s;
 }
 
+namespace {
+// Space used inside a transport.
+int spaceUsed(Unit t) {
+  int used = 0;
+  for (Unit p : t->getLoadedUnits()) used += p->getType().spaceRequired();
+  return used;
+}
+}  // namespace
+
 std::string Describer::status(Unit u) const {
+  std::string s = baseStatus(u);
+  // Transports and Bunkers of yours: what they hold and how much room is left.
+  const UnitType t = u->getType();
+  if (t.spaceProvided() > 0 && u->getPlayer() == Broodwar->self() && u->isCompleted()) {
+    if (t == UnitTypes::Zerg_Overlord && Broodwar->self()->getUpgradeLevel(UpgradeTypes::Ventral_Sacs) == 0)
+      return s;  // can't carry anything yet; the load orders say why
+    const int n = static_cast<int>(u->getLoadedUnits().size());
+    const int room = t.spaceProvided() - spaceUsed(u);
+    const std::string c = n > 0 ? ctx_.t("STATUS_CARRYING_ROOM", {arg(n), arg(room)}) : ctx_.t("STATUS_EMPTY_ROOM", {arg(room)});
+    s = s.empty() ? c : s + ", " + c;
+  }
+  return s;
+}
+
+std::string Describer::baseStatus(Unit u) const {
+  // Inside a Bunker, Dropship, Shuttle or Overlord: say which.
+  if (u->isLoaded()) {
+    Unit t = u->getTransport();
+    if (!t) return ctx_.t("STATUS_LOADED");
+    std::string carrier = name(t->getType());
+    if (numberOf && t->getPlayer() == u->getPlayer()) {
+      const int n = numberOf(t);
+      if (n > 0) carrier += " " + std::to_string(n);
+    }
+    return ctx_.t("STATUS_IN", {carrier});
+  }
   if (!u->isCompleted() || u->isBeingConstructed()) {
     const int total = u->getType().buildTime();
     const int left = u->getRemainingBuildTime();
@@ -109,6 +144,10 @@ std::string Describer::status(Unit u) const {
   if (u->isPatrolling()) return ctx_.t("STATUS_PATROLLING");
   if (u->isHoldingPosition()) return ctx_.t("STATUS_HOLDING");
   if (u->isMoving()) return ctx_.t("STATUS_MOVING");
+  if (u->getType().producesLarva() && u->getPlayer() == Broodwar->self()) {
+    const int n = static_cast<int>(u->getLarva().size());
+    return n == 1 ? ctx_.t("STATUS_ONE_LARVA") : ctx_.t("STATUS_LARVAE", {arg(n)});
+  }
   if (u->getType().isBuilding()) return {};
   if (u->isIdle()) return ctx_.t("STATUS_IDLE");
   return {};
@@ -138,7 +177,8 @@ std::string Describer::unitDetails(Unit u, bool withPlace) const {
   }
   if (p == Broodwar->self() && u->getType().producesLarva()) {
     const int larva = static_cast<int>(u->getLarva().size());
-    parts.push_back(counted(name(UnitTypes::Zerg_Larva), larva));
+    // Pass the UnitType directly so counted() can resolve plural.Zerg_Larva in non-English languages.
+    parts.push_back(counted(UnitTypes::Zerg_Larva, larva));
   }
   if ((u->isCloaked() || u->isBurrowed()) && p != Broodwar->self()) parts.push_back(ctx_.t("HIDDEN"));
   if (withPlace) parts.push_back(where(u->getTilePosition()));

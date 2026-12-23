@@ -3,6 +3,7 @@ build-*/
 out/
 package/
 .vs/
+.vscode/
 *.user
 blindcraft.ini
 lang/missing_*.txt

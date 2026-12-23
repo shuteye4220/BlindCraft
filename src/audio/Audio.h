@@ -12,6 +12,7 @@
 //     unexplored ground
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -19,6 +20,12 @@ namespace bc {
 
 enum class Terrain { Low, High, Unwalkable, Unexplored };
 enum class ObjectKind { Own, Ally, Enemy, Resource, Neutral };
+
+// Cues that can be replaced by a recorded sound (e.g. one of StarCraft's).
+// Cursor steps and "something here" stay tones: their pitch and pan carry
+// the position.
+enum class Cue : uint8_t { MenuMove, MenuWrap, Select, Deselect, CommandOk, Error, Alert, Complete, ModeChange, Edge,
+                           Buildable, Placed, Count };
 
 class Audio {
  public:
@@ -52,12 +59,19 @@ class Audio {
   // A recorded sound (mono, 44.1 kHz), e.g. a unit's voice line. Starting
   // one stops the previous one, as StarCraft only lets one unit talk.
   void playVoice(std::shared_ptr<const std::vector<float>> samples, float pan, float gain);
+  // Use a recording for a cue (null: back to BlindCraft's tone).
+  void setCue(Cue c, std::shared_ptr<const std::vector<float>> samples);
+  bool hasCue(Cue c) const { return cues_[static_cast<size_t>(c)] != nullptr; }
+  // Play a recording without stopping a unit's voice.
+  void playSound(std::shared_ptr<const std::vector<float>> samples, float pan, float gain);
   static constexpr unsigned kSampleRate = 44100;
 
  private:
   struct Impl;
   std::unique_ptr<Impl> impl_;
   bool enabled_ = true;
+  std::shared_ptr<const std::vector<float>> cues_[static_cast<size_t>(Cue::Count)];
+  bool cue(Cue c, float pan = 0, float gain = 0.5f);  // true if a recording played
 };
 
 } // namespace bc

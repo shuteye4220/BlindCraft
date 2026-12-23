@@ -58,7 +58,18 @@ square you're on.
 | Alt+Page Down / Up | Unexplored squares |
 | F8 | Zoom in to single tiles (arrows then move one tile); F8 or Escape zooms out |
 | Ctrl+Home | Your base's square |
+| Ctrl+2 to Ctrl+5 | Set marker 2 to 5 on your square (or tile, zoomed in) |
+| 2 to 5 | Go to marker 2 to 5 |
 | \` (backquote) | The square of the last alert ("under attack") |
+
+Fog of war works as in StarCraft: once ground is explored, its mineral
+fields and geysers stay known, and enemy buildings are remembered where you
+last saw them. When a square isn't in sight, its summary adds what was seen
+there earlier ("seen earlier: 8 Mineral Fields, enemy Gateway", and with
+slash about how much was left), since it may have changed; units in the fog
+aren't shown. Shift+Page and Ctrl+Page include remembered resources and
+enemy buildings. Memory is cleared for a spot once you see it again and the
+thing is gone.
 
 ### Targets
 
@@ -80,6 +91,59 @@ the lowest free number, so if Zealot 2 dies the next Zealot becomes Zealot 2.
 Siege Tanks keep theirs in both modes; a unit that morphs (Hydralisk into
 Lurker, Drone into a building) gets a number of its new type.
 
+Loading and unloading are orders (A, then Enter). With a Dropship, Shuttle,
+Overlord or Bunker commanded: "Load the target" (one unit of yours, chosen
+with Tab), "Load everyone of yours on this square", "Unload all where it is", and for flying transports "Fly to
+this square and unload everyone there". With soldiers commanded: "Get in a
+transport or Bunker" boards the Tab target, or the nearest of yours with
+room within about three squares.
+
+Zerg: a Hatchery, Lair or Hive says how many larvae it has ("Hatchery 1, 3
+larvae"), and each unit made from larvae says how many are free. With two or
+more free, A also offers "Drone on every larva": all the larvae morph at
+once, like selecting several larvae in StarCraft, as many as you can pay
+for, from the Hatcheries you command first. Enter on the single "Drone"
+order again and again works too, one larva each time.
+
+Transports and Bunkers say what they hold and how much room is left, even
+while moving ("Dropship 1, moving, carrying 2, room for 4 more"), and you
+hear when one fills or empties ("Overlord 2 now carrying 4", "Dropship 1 is
+empty"). Overlords can only carry units once Ventral Sacs is researched (at
+a Lair or Hive); until then their load orders say so.
+
+Spells aimed at a unit (Lockdown, Defensive Matrix, Feedback...) go to your
+Tab target; with none, to something on the tile you're on, then to
+something suitable on your square, enemies first. Archons: command your High
+Templar (Y, or Ctrl+Shift+Y for High Templar only), choose Archon Warp with A
+and press Enter; they pair up nearest first, and a single commanded Templar
+pairs with your nearest other one. Dark Archon Meld works the same with Dark
+Templar.
+
+Workers of another race (a Mind Controlled SCV, Drone or Probe) are chosen
+with E like your own ("SCV 1"), mine with the autopilot, and build their own
+race's buildings: with an SCV commanded, A lists Terran buildings. Terran
+buildings need a Command Center first, so start with that, a Supply Depot or
+a Refinery. A Mind Controlled Drone builds Zerg buildings the same way: start with a
+Hatchery (or an Extractor), since every other Zerg building needs creep; the
+building chimes and words follow the race of the building or worker you've
+chosen, so they talk about creep while you place Zerg buildings. StarCraft
+keeps supply separately for each race: Zerg units need Zerg supply (from
+Overlords and Hatcheries) and Terran units need Terran supply (Supply Depots
+and Command Centers). C gives each race's supply when you have more than
+one, unavailable units say which race's supply is short, and the supply
+helper looks after every race you have supply in. SCVs also have a Repair order: the Tab target, or the most
+damaged machine or Terran building on the square.
+
+Orders and buildings you can't make yet say why: "Siege Tank, 150 minerals,
+100 gas, needs a Machine Shop on this Factory", "needs a Factory", "needs
+Lurker Aspect researched", "not enough gas".
+
+Units inside a Bunker, Dropship, Shuttle or Overlord stay in the lists and
+say where they are ("Marine 3, in Bunker 1, c4"); they count as being on
+their transport's square. With one commanded, A offers "Unload from Bunker
+1". Transports say how many they carry. Tab skips units inside transports,
+since only the transport can be targeted.
+
 "One by one" keys pick a single unit and step to the next each press
 (Shift goes back), in number order; they say the unit and its number, what
 it's doing and, when it's not on your square, which square it's on.
@@ -88,7 +152,7 @@ it's doing and, when it's not on your square, which square it's on.
 |---|---|
 | Q / Shift+Q | Your units on the square, one by one |
 | Ctrl+Q | Your units anywhere, one by one |
-| W | Buildings that make or research something, one by one |
+| W | Buildings you give orders to (they train, research, upgrade, build add-ons or have an ability, like the Comsat Station's Scanner Sweep), one by one |
 | Alt+W | Idle ones of those |
 | Ctrl+W | All your buildings, one by one |
 | E | Workers, one by one |
@@ -140,6 +204,14 @@ transport or detector, spellcaster, large, ranged).
 | Backspace | The default order, like a right click: workers gather from a mineral target, soldiers attack an enemy, anything moves to the square (Shift: queued) |
 | Alt+G | Give the last order again (Shift: queued) |
 | Alt+R | Choose the last order again without giving it |
+
+Moving groups: when several units go to a place (move, attack-move,
+patrol, right click), each gets its own spot spread over your square
+(zoomed in: around the tile), biggest units nearest the middle, so they
+don't jam on one point. Ground units with no way there on foot are told
+so and not sent. Moves and attack-moves are then followed: "All 5 at c4",
+or "3 of 5 at c4. Archon 2 stopped 5 tiles west of its spot... The way was
+crowded or blocked", or who's still fighting on the way after a minute.
 
 Building: command a worker (E), go to a square, press A until "Build Pylon"
 and press Enter. BlindCraft finds room near the target or the square's
@@ -212,6 +284,11 @@ multiplayer too. Settings are `helper_workers`, `helper_produce`,
   can't attack (Medics, transports, casters). Busy units (moving, already
   attacking) are never redirected. Setting: `helper_defend`.
 
+- **Auto-merge**: idle High Templar on the same square merge into Archons,
+  and idle Dark Templar into Dark Archons, two by two (`helper_merge`). Off
+  by default, since High Templar are often worth keeping for Psionic Storm;
+  without it, command them and choose Archon Warp with A.
+
 | Key | What it does |
 |---|---|
 | M | Rally square here (the target's tile, or your square) |
@@ -234,7 +311,7 @@ work in single player.
 |---|---|
 | Z / X / C | Minerals / gas / supply |
 | V | Health of who you command |
-| Space | Who you command |
+| Space | Who you command and where; then the view goes to them and follows them as they move, naming each new square, until you move the view yourself (arrows, Page keys, Tab, A, B, markers...) |
 | F3 | Game time |
 | F4 | What's in production, idle production buildings |
 | F9 | About this map: size, start locations, your base, the ways into your main base (each ramp's width, direction and square; Enter on one goes there), whether the ground is all connected or split into islands, high and low ground, the nearest bases to expand to (Enter goes there), and the map author's own description. One sentence per line: arrows to read, Escape to close. Also in the game menu. |
@@ -254,6 +331,35 @@ work in single player.
 | Ctrl+Shift+F12 | Write the missing translations file |
 | Ctrl+M | BlindCraft's sounds on or off |
 | Ctrl+Shift+F1 | Classic BlindCraft controls |
+
+### Sounds
+
+BlindCraft's interface cues can use StarCraft's own sounds, read from your
+StarCraft archives. By default menus use StarCraft's menu hover and click,
+mode changes its swish, and errors its buzz; the rest keep BlindCraft's
+tones. Game menu (F10), Settings, Sounds lists every cue with its sound:
+choose one to browse StarCraft's sounds by folder (Glue and Misc hold the
+interface sounds), and press Enter on a sound to hear it and use it; keep
+pressing Enter on others to compare. "Use BlindCraft's tone" and "Use the
+default" are on the first page, and the top line switches StarCraft sounds
+off altogether. Cursor steps and the "something here" sounds stay tones,
+since their pitch and pan tell you where you are. When a build order is
+accepted, StarCraft's own placement sound for the building's race plays,
+panned toward the spot (BlindCraft finds it in StarCraft's sound list by
+name and logs which file; the "Building placed" cue can change it). Settings: `sound_<cue>`
+and `starcraft_sounds` in `blindcraft.ini`; the log says which loaded.
+
+### Changing keys
+
+Every Sound RTS key above can be changed: game menu (F10), Settings page,
+Key bindings. Its pages list each action with its key; choose one, then
+press the new key. If that key already did something, that action moves to
+the old key, so nothing is ever lost. Changed keys say what they normally
+are, and the Reset page puts everything back. F10, F11, F7, Escape and
+Ctrl+Shift+F1 stay where they are, and Alt combinations other than the few
+BlindCraft uses go to StarCraft. Changes are saved as `rts_keys` in
+`blindcraft.ini`, readable like `Ctrl+Q=Q;Q=Ctrl+Q`. This list and F1 always
+give the default keys.
 
 # Classic BlindCraft controls
 

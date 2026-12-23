@@ -27,6 +27,138 @@ Release notes are taken from the section matching the tag.
   Brood War.
 - Loading a saved game is no longer announced as a defeat.
 
+## v0.1.0-alpha.42
+
+- **Fog of war memory, as in StarCraft**: resources on explored ground and
+  enemy buildings you've seen are remembered when out of sight. Square
+  summaries say what was "seen earlier" there, and the resource and enemy
+  square lists (Shift+Page, Ctrl+Page) include them. Before, BlindCraft only
+  described what was in sight right now.
+
+## v0.1.0-alpha.41
+
+- **Building placement sound**: when a build order is accepted, StarCraft's
+  own placement sound for that building's race plays, panned toward the
+  spot, as in StarCraft when you place a building. It can be changed or
+  turned off in F10, Settings, Sounds ("Building placed").
+
+## v0.1.0-alpha.40
+
+- **StarCraft's own sounds for BlindCraft's cues**: menu movement, choosing,
+  mode changes and errors use StarCraft's menu, swish and buzz sounds from
+  your own StarCraft files. F10, Settings, Sounds lets you pick a StarCraft
+  sound for every cue by ear (orders, alerts, the building chime, the map
+  edge...), go back to BlindCraft's tone, or switch them all off. Position
+  sounds stay tones.
+
+## v0.1.0-alpha.39
+
+- **Groups spread out when they move**: each unit gets its own spot on the
+  square, biggest nearest the middle, instead of all aiming at one point
+  where big units like Archons jammed and stopped.
+- **Moves are followed through**: you hear when everyone has arrived, or
+  who stopped short, how far and in which direction, and why; ground units
+  that can't reach a place on foot are told so and not sent.
+- **Load just one unit**: "Load the target" loads the unit you chose with
+  Tab; "Load everyone of yours on this square" is now a separate order.
+- **Auto-merge helper** (optional): idle High Templar or Dark Templar on
+  the same square merge two by two.
+
+## v0.1.0-alpha.38
+
+- **Mind Controlled Drones and Zerg buildings**: the building layer follows
+  the race of the building or worker you've chosen (creep for Zerg, power
+  for Protoss), not only your own race.
+- **Supply per race**: StarCraft keeps Zerg, Terran and Protoss supply apart.
+  C reports each race you have supply in; unavailable units and "every
+  larva" orders check the right race's supply and say which is short; the
+  supply helper builds an Overlord, Supply Depot or Pylon for each race
+  that's running low.
+
+## v0.1.0-alpha.37
+
+- **Mind Controlled workers build their own race's buildings** even when
+  commanded together with yours: the build list now covers every kind of
+  worker you command (before, it picked one race).
+- **SCVs can repair**: a Repair order fixes the Tab target, or the most
+  damaged machine or Terran building on your square. Repairing SCVs are
+  left alone by the worker autopilot until you send them back to work.
+
+## v0.1.0-alpha.36
+
+- **Archons and Dark Archons in one order**: Archon Warp and Dark Archon
+  Meld pair the commanded Templars nearest first (or one with your nearest
+  other), and say how many are merging and who's left without a partner.
+- **Spells aimed at a unit use your Tab target**, then the tile you're on,
+  then anything suitable on your square. Before, they only looked at the
+  exact tile, which in Sound RTS controls was the middle of the square.
+
+## v0.1.0-alpha.35
+
+- **Overlords as transports**: until Ventral Sacs is researched, their load
+  orders say "needs Ventral Sacs, an upgrade at a Lair or Hive" instead of
+  silently failing.
+- **Transport messages for all transports and Bunkers**: they say what they
+  carry and how much room is left alongside what they're doing, and you
+  hear when one fills or empties.
+
+## v0.1.0-alpha.34
+
+- **Larvae**: Hatcheries, Lairs and Hives say how many larvae they have, and
+  units made from larvae say how many are free. A new order, "Drone on
+  every larva" (and so on for each unit), morphs all free larvae at once,
+  as many as you can afford, from the Hatcheries you command first.
+
+## v0.1.0-alpha.33
+
+- **Loading and unloading as separate orders**, like SoundRTS: transports
+  and Bunkers can load your units on the square (or the target); flying
+  transports can fly to a square and unload everyone there; soldiers can
+  get into the target transport or Bunker, or the nearest with room.
+- **Unavailable units and buildings say why**: "needs a Machine Shop on this
+  Factory", "needs a Factory", "needs ... researched", not enough minerals,
+  gas or supply. (Siege Tanks come from a Factory with a Machine Shop
+  add-on; the Armory is a separate building for Goliaths and vehicle
+  upgrades.)
+
+## v0.1.0-alpha.32
+
+- **Units inside Bunkers and transports say so**: "Marine 3, in Bunker 1,
+  c4". They stay in the lists, count on their transport's square, and A
+  offers "Unload from Bunker 1" when you command them. Bunkers and
+  transports say how many they're carrying. Tab no longer lands on units
+  inside a transport.
+
+## v0.1.0-alpha.31
+
+- **Comsat Station and Nuclear Silo can be chosen with W.** W only listed
+  buildings that train, research or upgrade; it now also lists ones that
+  build add-ons or have abilities. Command the Comsat, press A until Scanner
+  Sweep and Enter to scan your square; command the Silo and train a Nuclear
+  Missile the same way (a Ghost then calls the strike). Add-ons are built by
+  commanding the Command Center or other main building and choosing
+  "Add-on" with A.
+- The nuclear missile waiting in a Silo no longer counts as a soldier, a
+  numbered unit or a fighter in battle summaries.
+
+## v0.1.0-alpha.30
+
+- **Space follows, like SoundRTS**: it says who you command and where, takes
+  you to them, and keeps the view on them as they move, naming each new
+  square, until you move the view yourself.
+- **Markers**: Ctrl+2 to Ctrl+5 set a marker on your square (or tile), 2 to
+  5 jump back to it, alongside Ctrl+Home for your base.
+- **Custom keys**: F10, Settings, Key bindings lists every Sound RTS action
+  with its key; choose one and press its new key (the key's old action
+  moves to the freed key). Reset puts the defaults back.
+- **Race check**: if StarCraft starts you as a different race from the one
+  you chose, BlindCraft says so at the start and writes the game type, races
+  and map to the log. (Reported: choosing Terran against a Protoss computer
+  and getting Protoss. BlindCraft passes both races to BWAPI correctly; the
+  likely causes are Use Map Settings maps, which fix each player's race, or
+  team game types, whose setup screen BWAPI may misread. The log line will
+  tell.)
+
 ## v0.1.0-alpha.29
 
 - **Unit numbers, like SoundRTS.** Every unit keeps a number for its type

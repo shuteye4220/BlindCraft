@@ -30,7 +30,9 @@ class Describer {
   std::string cost(int minerals, int gas, int supplyHalves) const;
   std::string cost(BWAPI::UnitType t) const;
   std::string health(BWAPI::Unit u) const;   // "45 of 60 HP, 20 shields"
-  std::string status(BWAPI::Unit u) const;   // "gathering minerals"
+  std::string status(BWAPI::Unit u) const;
+  std::string baseStatus(BWAPI::Unit u) const;  // status without what a transport holds
+  // "gathering minerals"
   // "Marine, 40 of 40 HP, attacking, 3 tiles north of your base"
   std::string unitLine(BWAPI::Unit u, bool withPlace = true) const;
   // The same without the name: "40 of 40 HP, attacking, ..."

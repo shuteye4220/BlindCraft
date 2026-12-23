@@ -26,7 +26,8 @@ namespace {
 bool isClutter(UnitType t) {
   return t == UnitTypes::Zerg_Larva || t == UnitTypes::Zerg_Egg || t == UnitTypes::Zerg_Lurker_Egg ||
          t == UnitTypes::Protoss_Interceptor || t == UnitTypes::Protoss_Scarab ||
-         t == UnitTypes::Terran_Vulture_Spider_Mine || t == UnitTypes::Zerg_Cocoon || t.isSpell();
+         t == UnitTypes::Terran_Vulture_Spider_Mine || t == UnitTypes::Zerg_Cocoon ||
+         t == UnitTypes::Terran_Nuclear_Missile || t.isSpell();
 }
 
 bool isResource(UnitType t) {
@@ -37,6 +38,14 @@ bool isResource(UnitType t) {
 std::string orderName(const std::string& label) { return label.substr(0, label.find(", ")); }
 
 }  // namespace
+
+TilePosition Session::placeOf(Unit u) {
+  if (u->isLoaded()) {
+    Unit t = u->getTransport();
+    if (t && t->exists()) return t->getTilePosition();
+  }
+  return u->getTilePosition();
+}
 
 // ------------------------------------------------------------------ squares
 
@@ -67,9 +76,14 @@ std::string Session::squareName(int sx, int sy) const {
 std::vector<Unit> Session::squareUnits(int sx, int sy) const {
   const int s = squareSize();
   std::vector<Unit> out;
+  Player me = Broodwar->self();
   for (Unit u : Broodwar->getAllUnits()) {
-    if (!u->exists() || !u->isVisible() || isClutter(u->getType())) continue;
-    const TilePosition p = u->getTilePosition();
+    if (!u->exists() || isClutter(u->getType())) continue;
+    // Your own units inside a transport count on the transport's square.
+    const bool ownLoaded = u->isLoaded() && u->getPlayer() == me;
+    if (!u->isVisible() && !ownLoaded) continue;
+    if (u->isLoaded() && !ownLoaded) continue;
+    const TilePosition p = placeOf(u);
     // Buildings count where their centre is.
     const int cx = p.x + u->getType().tileWidth() / 2, cy = p.y + u->getType().tileHeight() / 2;
     if (cx / s == sx && cy / s == sy) out.push_back(u);
@@ -141,8 +155,33 @@ void Session::describeSquare(bool full) {
   if (!enemy.empty()) text += ", " + ctx_.t("SQUARE_ENEMY", {list(enemy, orderEnemy)});
   if (!other.empty()) text += ", " + list(other, orderOther);
   if (!res.empty()) text += ", " + list(res, orderRes);
-  if (units.empty()) text += ", " + d_.terrainName(cursor_);
+  // Under the fog of war: what was seen here before (it may have changed).
+  const auto memory = rememberedOnSquare(squareX_, squareY_);
+  if (!memory.empty()) {
+    std::map<std::string, std::pair<UnitType, int>> seen;
+    std::vector<std::string> order;
+    int minerals = 0;
+    for (const auto& r : memory) {
+      const std::string key = (r.enemy ? "e" : "n") + r.type.getName();
+      auto& e = seen[key];
+      if (e.second++ == 0) {
+        e.first = r.type;
+        order.push_back(key);
+      }
+      minerals += r.resources;
+    }
+    std::string list;
+    for (const auto& k : order) {
+      std::string item = d_.counted(seen[k].first, seen[k].second);
+      if (k[0] == 'e') item = ctx_.t("ENEMY_PREFIX", {item});
+      list += (list.empty() ? "" : ", ") + item;
+    }
+    text += ", " + ctx_.t("SQUARE_SEEN_EARLIER", {list});
+    if (full && minerals > 0) text += ", " + ctx_.t("SQUARE_SEEN_RESOURCES", {arg(minerals)});
+  }
+  if (units.empty() && memory.empty()) text += ", " + d_.terrainName(cursor_);
   else if (full) text += ". " + d_.terrainName(cursor_);
+  if (!Broodwar->isVisible(cursor_) && units.empty()) text += ", " + ctx_.t("SQUARE_FOGGED");
   const std::string build = squareBuildNote(squareX_, squareY_);
   if (!build.empty()) text += ", " + build;
   if (full) {
@@ -165,6 +204,12 @@ void Session::cycleSquares(int dir, int kind) {
       for (int sx = 0; sx < squaresX(); ++sx)
         if (!Broodwar->isExplored(squareCentre(sx, sy))) wanted.insert({sy, sx});
   } else {
+    if (kind == 1 || kind == 2)  // remembered under the fog of war too
+      for (const auto& e : remembered_) {
+        if ((kind == 1) != e.second.enemy) continue;
+        const Remembered& r = e.second;
+        wanted.insert({(r.tile.y + r.type.tileHeight() / 2) / s, (r.tile.x + r.type.tileWidth() / 2) / s});
+      }
     for (Unit u : Broodwar->getAllUnits()) {
       if (!u->exists() || !u->isVisible() || isClutter(u->getType())) continue;
       const bool match = kind == 0   ? u->getPlayer() == me
@@ -220,6 +265,8 @@ void Session::cycleTarget(int dir, bool usefulOnly) {
     if (u->getPlayer() == me) return u->getType().isBuilding() ? 3 : 4;
     return 2;
   };
+  // Units inside a transport can't be targeted; the transport can.
+  units.erase(std::remove_if(units.begin(), units.end(), [](Unit u) { return u->isLoaded(); }), units.end());
   if (usefulOnly)
     units.erase(std::remove_if(units.begin(), units.end(), [&](Unit u) { return rank(u) > 1; }), units.end());
   std::stable_sort(units.begin(), units.end(), [&](Unit a, Unit b) {
@@ -332,7 +379,7 @@ void Session::controlOne(int dir, const std::string& key, const UnitPred& pred, 
   selection_ = {u};
   ctx_.audio.select();
   voiceWhat(u);
-  const TilePosition p = u->getTilePosition();
+  const TilePosition p = placeOf(u);
   const int s = squareSize();
   std::string text = unitName(u);
   const std::string st = d_.status(u);
@@ -502,12 +549,69 @@ void Session::sayHealth() {
 
 void Session::rtsHelp() { ctx_.say(zoom_ ? "HELP_RTS_ZOOM" : "HELP_RTS"); }
 
+// ---------------------------------------------------------------- following
+
+// Space turned it on: keep the view on the first unit you command as it
+// moves, quietly naming each new square, until you move the view yourself.
+void Session::followGroup() {
+  if (!follow_ || ctx_.nowMs - lastFollowMs_ < 250) return;
+  lastFollowMs_ = ctx_.nowMs;
+  pruneSelection();
+  if (selection_.empty()) {
+    follow_ = false;
+    return;
+  }
+  const TilePosition p = placeOf(selection_.front());
+  if (zoom_) {
+    if (p != cursor_) {
+      cursor_ = p;
+      followCamera();
+    }
+    return;
+  }
+  const int sx = p.x / squareSize(), sy = p.y / squareSize();
+  if (sx != squareX_ || sy != squareY_) {
+    setSquare(sx, sy, false);
+    ctx_.announce("FOLLOW_SQUARE", {squareName(sx, sy)});
+  }
+}
+
 // --------------------------------------------------------------------- keys
 
 bool Session::rtsKey(const KeyEvent& k) {
   Player me = Broodwar->self();
   const int vk = k.vk;
   const bool ctrl = k.ctrl, shift = k.shift, alt = k.alt;
+
+  // Moving the view yourself, or choosing an order, stops following (Space).
+  const bool movesView = vk == VK_LEFT || vk == VK_RIGHT || vk == VK_UP || vk == VK_DOWN || vk == VK_PRIOR ||
+                         vk == VK_NEXT || vk == VK_TAB || vk == VK_F8 || vk == 'B' || vk == VK_OEM_3 ||
+                         (vk == 'A' && !alt) || (vk == VK_HOME && ctrl) || (vk == 'M' && shift && !ctrl) ||
+                         (vk >= '2' && vk <= '5' && !ctrl);
+  if (movesView && follow_) {
+    follow_ = false;
+    ctx_.say("FOLLOW_OFF");
+  }
+
+  // ---- markers: 2 to 5 go, Ctrl+2 to 5 set (like Ctrl+Home for your base)
+  if (vk >= '2' && vk <= '5' && !alt && !shift) {
+    auto& m = markers_[static_cast<size_t>(vk - '2')];
+    const std::string n(1, static_cast<char>(vk));
+    if (ctrl) {
+      m = zoom_ ? cursor_ : squareCentre(squareX_, squareY_);
+      ctx_.audio.commandOk();
+      ctx_.say("MARKER_SET", {n, squareName(m.x / squareSize(), m.y / squareSize())});
+    } else if (!m.isValid()) {
+      ctx_.audio.error();
+      ctx_.say("MARKER_NONE", {n});
+    } else if (zoom_) {
+      target_ = nullptr;
+      setCursor(m, true, true);
+    } else {
+      setSquare(m.x / squareSize(), m.y / squareSize(), true);
+    }
+    return true;
+  }
 
   // ---- map
   if (vk == VK_LEFT || vk == VK_RIGHT || vk == VK_UP || vk == VK_DOWN) {
@@ -541,10 +645,31 @@ bool Session::rtsKey(const KeyEvent& k) {
       case 'Z': if (me) ctx_.say("MINERALS_COUNT", {arg(me->minerals())}); return true;
       case 'X': if (me) ctx_.say("GAS_COUNT", {arg(me->gas())}); return true;
       case 'C':
-        if (me) ctx_.say("SUPPLY_COUNT", {arg((me->supplyUsed() + 1) / 2), arg(me->supplyTotal() / 2)});
+        if (me) {
+          // Each race has its own supply; say all that you have.
+          std::string text;
+          for (Race r : {me->getRace(), Races::Protoss, Races::Terran, Races::Zerg}) {
+            if (me->supplyTotal(r) == 0 && me->supplyUsed(r) == 0) continue;
+            if (text.find(d_.name(r)) != std::string::npos) continue;
+            const std::string one = ctx_.t("SUPPLY_COUNT", {arg((me->supplyUsed(r) + 1) / 2), arg(me->supplyTotal(r) / 2)});
+            text += (text.empty() ? "" : ". ") + d_.name(r) + " " + one;
+          }
+          if (text.find(". ") == std::string::npos)  // only one race: as before
+            text = ctx_.t("SUPPLY_COUNT", {arg((me->supplyUsed() + 1) / 2), arg(me->supplyTotal() / 2)});
+          ctx_.sayText(text);
+        }
         return true;
       case 'V': sayHealth(); return true;
-      case VK_SPACE: speakSelection(); return true;
+      case VK_SPACE:
+        // Like SoundRTS: say who you command, go to them, and follow them.
+        speakSelection();
+        pruneSelection();
+        if (!selection_.empty()) {
+          follow_ = true;
+          lastFollowMs_ = 0;
+          followGroup();
+        }
+        return true;
       default: break;
     }
   }
@@ -587,9 +712,18 @@ bool Session::rtsKey(const KeyEvent& k) {
   // ---- who you command
   auto own = [me](Unit u) { return u->getPlayer() == me; };
   auto building = [own](Unit u) { return own(u) && u->getType().isBuilding(); };
+  // Buildings you give orders to: anything that trains, morphs, researches,
+  // upgrades, builds an add-on (all of which show up as "what builds" some
+  // type) or has an ability, like the Comsat Station's Scanner Sweep.
+  static const std::set<int> makers = [] {
+    std::set<int> m;
+    for (UnitType t : UnitTypes::allUnitTypes()) m.insert(t.whatBuilds().first.getID());
+    return m;
+  }();
   auto producer = [building](Unit u) {
     const UnitType t = u->getType();
-    return building(u) && (t.canProduce() || !t.researchesWhat().empty() || !t.upgradesWhat().empty());
+    return building(u) && (t.canProduce() || makers.count(t.getID()) || !t.researchesWhat().empty() ||
+                           !t.upgradesWhat().empty() || !t.abilities().empty());
   };
   auto worker = [own](Unit u) { return own(u) && u->getType().isWorker() && u->isCompleted(); };
   auto idleWorker = [worker](Unit u) { return worker(u) && u->isIdle(); };

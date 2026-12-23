@@ -79,6 +79,15 @@ class Session {
   // ---- commands & menus (Commands.cpp)
   void command(char which, bool queue);
   void openActionMenu();
+  // Zerg: morph up to `count` larvae at once (as many as you can afford),
+  // from the commanded Hatcheries first, like selecting several larvae.
+  void trainFromLarvae(BWAPI::UnitType type, int count);
+  std::vector<BWAPI::Unit> freeLarvae() const;
+  // Why `t` can't be made right now ("needs a Machine Shop on this Factory,
+  // not enough gas"), or "" if it can. `producer` may be null.
+  std::string whyUnavailable(BWAPI::UnitType t, BWAPI::Unit producer) const;
+  // Transports: a transport or Bunker of yours with room for `u`, nearest first.
+  BWAPI::Unit transportFor(BWAPI::Unit u) const;
   Menu actionMenu(const std::vector<BWAPI::Unit>& units);
   void openBuildMenu();
   MenuPage buildPage();
@@ -101,6 +110,48 @@ class Session {
   void changeSpeed(int dir);
   void cycleLanguage();
   void writeMissingTranslations();
+
+  // ---- custom keys (KeyBindings.cpp), Sound RTS controls only
+  struct Binding {
+    int group;          // menu page
+    std::string label;  // already translated
+    uint32_t def;       // default KeyCombo code
+  };
+  std::vector<Binding> rtsBindings() const;
+  void loadKeyRemap();
+  void saveKeyRemap();
+  uint32_t physicalFor(uint32_t logical) const;  // the key that does this action now
+  void openKeyBindings(size_t page = 0, size_t item = 0);
+  bool captureKey(const KeyEvent& k);  // true while waiting for a new key
+  void applyRemap(KeyEvent& k) const;
+  std::map<uint32_t, uint32_t> remap_;  // key pressed -> the default key it acts as
+  bool capturing_ = false;
+  uint32_t captureFor_ = 0;
+  std::string captureLabel_;
+  size_t capturePage_ = 0, captureItem_ = 0;
+
+  // Where a unit really is: a loaded unit is where its transport is.
+  static BWAPI::TilePosition placeOf(BWAPI::Unit u);
+
+  // ---- fog of war memory (Tracking.cpp), as StarCraft shows it: resources
+  // on explored ground, and enemy buildings where you last saw them.
+  struct Remembered {
+    BWAPI::UnitType type;
+    BWAPI::TilePosition tile;
+    int resources = 0;
+    bool enemy = false;
+  };
+  std::map<int, Remembered> remembered_;  // unit id -> last sight
+  void updateFogMemory();
+  // Things remembered on the square that can't be seen right now.
+  std::vector<Remembered> rememberedOnSquare(int sx, int sy) const;
+
+  // ---- following and markers (RtsControls.cpp)
+  bool follow_ = false;  // Space: the view follows who you command, like SoundRTS
+  uint64_t lastFollowMs_ = 0;
+  void followGroup();
+  std::array<BWAPI::TilePosition, 4> markers_{{BWAPI::TilePositions::Invalid, BWAPI::TilePositions::Invalid,
+                                               BWAPI::TilePositions::Invalid, BWAPI::TilePositions::Invalid}};
 
   // ---- unit numbers and build orders (Tracking.cpp)
   // Each of your units keeps a number for its type, like SoundRTS's
@@ -127,6 +178,33 @@ class Session {
   bool hasBuildJob(int workerId) const;
   void workerReport();
   std::map<int, int> gasHome_;  // worker id -> the refinery it works
+  std::map<int, int> carried_;  // transport id -> how many it held last second
+  // Groups sent somewhere get a spot each, spread over the square, so big
+  // units don't crowd one point; the order is then followed until they stop.
+  std::vector<BWAPI::Position> spreadSpots(const std::vector<BWAPI::Unit>& units, BWAPI::TilePosition centre,
+                                           int radius) const;
+  struct MoveJob {
+    std::vector<std::pair<int, BWAPI::Position>> units;  // unit id, its spot
+    std::string where;
+    uint64_t sinceMs = 0;
+  };
+  std::vector<MoveJob> moveJobs_;
+  void trackMove(const std::vector<BWAPI::Unit>& units, const std::vector<BWAPI::Position>& spots,
+                 const std::string& where);
+  void checkMoveJobs();
+  void helperMerge();
+  void checkTransports();
+
+  // ---- StarCraft's own sounds for BlindCraft's cues (GameSounds.cpp)
+  void loadCueSounds();
+  void openSoundPicker(size_t at = 0);
+  void openSoundFolders(int cue, size_t page = 0, size_t item = 0);
+  std::string cueSetting(int cue) const;  // "" default, "tone", or a path
+  // StarCraft's "building placed" sound for the building's race, when a
+  // build order is accepted (before the worker gets there).
+  void playPlacedSound(BWAPI::UnitType building, BWAPI::TilePosition spot);
+  std::map<int, std::shared_ptr<const std::vector<float>>> placedByRace_;
+  bool placedSearched_ = false;
 
   // ---- optional helpers (Helpers.cpp), all off unless switched on
   bool helperOn(const char* name) const;
@@ -154,8 +232,9 @@ class Session {
   std::string battleList(const std::vector<BWAPI::Unit>& units) const;
   std::set<int> manual_;                    // workers the player sent somewhere themselves
   std::map<int, BWAPI::UnitType> keepTraining_;  // building id -> what it keeps making
-  bool supplyWarned_ = false;
-  uint64_t lastSupplyBuildMs_ = 0;
+  void helperSupplyFor(BWAPI::Race race);
+  std::map<int, bool> supplyWarned_;           // per race
+  std::map<int, uint64_t> lastSupplyBuildMs_;  // per race
   BWAPI::TilePosition rally_ = BWAPI::TilePositions::Invalid;
   struct Battle {
     int sx = 0, sy = 0;
@@ -173,6 +252,9 @@ class Session {
   // ---- where you can build (BuildLayer.cpp)
   enum class BuildHere { Yes, NeedsPower, NeedsCreep, OnCreep, Blocked, Unexplored };
   BuildHere buildHere(BWAPI::TilePosition p) const;
+  // Whose rules the building layer follows: the chosen building's race, else
+  // the commanded worker's (a Mind Controlled Drone builds on creep), else yours.
+  BWAPI::Race buildRace() const;
   // A word for the tile when its build status differs from the last tile's.
   std::string buildWord(BWAPI::TilePosition p);
   void buildChime(BWAPI::TilePosition p);

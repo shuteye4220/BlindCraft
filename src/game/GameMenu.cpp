@@ -122,6 +122,8 @@ void Session::openGameMenu() {
     ctx_.saveConfig();
     ctx_.say(on ? "SCREEN_TEXT_ON" : "SCREEN_TEXT_OFF");
   }});
+  settings.items.push_back({ctx_.t("SOUNDS_MENU"), [this] { openSoundPicker(); }});
+  if (rts_) settings.items.push_back({ctx_.t("KEY_BINDINGS"), [this] { openKeyBindings(); }});
   settings.items.push_back({rts_ ? ctx_.t("GM_USE_CLASSIC") : ctx_.t("GM_USE_RTS"), [this] { setRtsControls(!rts_); }});
   settings.items.push_back({ctx_.t("GM_KEYS_TO_STARCRAFT"), [this] {
     ctx_.keys.setPassthrough(true);
