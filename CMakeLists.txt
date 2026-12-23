@@ -25,6 +25,7 @@ add_library(blindcraft_core STATIC
   src/core/Crc32.cpp
   src/core/KeyCombo.cpp
   src/core/MapOverview.cpp
+  src/core/Plural.cpp
   src/core/StarKey.cpp
   src/core/UnitSounds.cpp
   src/core/Wav.cpp
@@ -48,7 +49,8 @@ endif()
 enable_testing()
 add_executable(test_core tests/test_core.cpp)
 target_link_libraries(test_core PRIVATE blindcraft_core)
-target_compile_definitions(test_core PRIVATE BLINDCRAFT_TEST_DATA="${CMAKE_SOURCE_DIR}/tests/data")
+target_compile_definitions(test_core PRIVATE BLINDCRAFT_TEST_DATA="${CMAKE_SOURCE_DIR}/tests/data"
+                                            BLINDCRAFT_LANG_DIR="${CMAKE_SOURCE_DIR}/lang")
 add_test(NAME core COMMAND test_core)
 
 if(BLINDCRAFT_TESTS_ONLY)

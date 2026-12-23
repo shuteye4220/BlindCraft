@@ -59,8 +59,12 @@ Bug reports from real games are very welcome.
   - SAPI voices on Windows.
   - Speech Dispatcher when running under Wine on Linux (experimental), so
     Orca users hear their usual voice.
-- **Translations.** Plain `lang/*.lang` files. English ships; Ctrl+G lists
-  what's left to translate.
+- **Translations.** Plain `lang/*.lang` files: English, Spanish (Spain and
+  Latin America), German, French, Brazilian Portuguese, Polish, Italian,
+  Russian, Korean, Simplified and Traditional Chinese, and Japanese. All but
+  English and Spanish are machine translations awaiting a native speaker's
+  review; corrections are very welcome. Ctrl+G lists what's left to
+  translate.
 
 See [docs/KEYS.md](docs/KEYS.md) for every key, and
 [docs/SETUP.md](docs/SETUP.md) to install.

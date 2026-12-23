@@ -9,6 +9,7 @@
 #include <fstream>
 #include <iterator>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -21,6 +22,7 @@
 #include "core/StarKey.h"
 #include "core/KeyCombo.h"
 #include "core/MapOverview.h"
+#include "core/Plural.h"
 #include "core/UnitSounds.h"
 #include "core/Wav.h"
 #include "core/IniFile.h"
@@ -641,6 +643,70 @@ void testKeyCombo() {
   }
 }
 
+void testPlural() {
+  using bc::PluralForm;
+  using bc::pluralForm;
+  CHECK(pluralForm("", 1) == PluralForm::One);
+  CHECK(pluralForm("", 0) == PluralForm::Many);
+  CHECK(pluralForm("", 2) == PluralForm::Many);
+  CHECK(pluralForm("fr", 0) == PluralForm::One);
+  CHECK(pluralForm("fr", 2) == PluralForm::Many);
+  // Polish: 1 / 2-4, 22-24 / 5-21, 12-14, 25...
+  CHECK(pluralForm("pl", 1) == PluralForm::One);
+  CHECK(pluralForm("pl", 3) == PluralForm::Few);
+  CHECK(pluralForm("pl", 5) == PluralForm::Many);
+  CHECK(pluralForm("pl", 12) == PluralForm::Many);
+  CHECK(pluralForm("pl", 21) == PluralForm::Many);
+  CHECK(pluralForm("pl", 22) == PluralForm::Few);
+  CHECK(pluralForm("pl", 112) == PluralForm::Many);
+  // Russian: 1, 21, 101 / 2-4, 22-24 / 0, 5-20, 11-14
+  CHECK(pluralForm("ru", 1) == PluralForm::One);
+  CHECK(pluralForm("ru", 21) == PluralForm::One);
+  CHECK(pluralForm("ru", 11) == PluralForm::Many);
+  CHECK(pluralForm("ru", 4) == PluralForm::Few);
+  CHECK(pluralForm("ru", 14) == PluralForm::Many);
+  CHECK(pluralForm("ru", 0) == PluralForm::Many);
+  CHECK(pluralForm("none", 7) == PluralForm::One);
+}
+
+#ifndef BLINDCRAFT_LANG_DIR
+#define BLINDCRAFT_LANG_DIR "lang"
+#endif
+
+// Every language file must parse, name itself, say which plural rule it uses,
+// and use exactly the placeholders English uses for each key it translates;
+// a dropped {1} would silently lose a number in speech.
+void testLangFiles() {
+  namespace fs = std::filesystem;
+  const auto holes = [](const std::string& s) {
+    std::set<std::string> out;
+    for (size_t i = 0; i + 2 < s.size(); ++i)
+      if (s[i] == '{' && s[i + 1] >= '0' && s[i + 1] <= '9' && s[i + 2] == '}') out.insert(s.substr(i, 3));
+    return out;
+  };
+  bc::LangTable en;
+  CHECK(en.loadFile(std::string(BLINDCRAFT_LANG_DIR) + "/en.lang"));
+  int files = 0;
+  std::error_code ec;
+  for (const auto& entry : fs::directory_iterator(BLINDCRAFT_LANG_DIR, ec)) {
+    if (entry.path().extension() != ".lang" || entry.path().stem() == "en") continue;
+    ++files;
+    bc::LangTable t;
+    CHECK(t.loadFile(entry.path().string()));
+    CHECK(t.has("LANGUAGE_NAME"));
+    CHECK(t.has("PLURAL_RULE"));
+    for (const auto& [key, text] : t.entries()) {
+      const std::string* ref = en.find(key);
+      if (!ref || key == "COUNTED") continue;
+      if (holes(*ref) != holes(text)) {
+        std::printf("  %s: %s placeholders differ\n", entry.path().filename().string().c_str(), key.c_str());
+        CHECK(false);
+      }
+    }
+  }
+  CHECK(files >= 12);
+}
+
 int main() {
   testText();
   testLang();
@@ -660,6 +726,8 @@ int main() {
   testMapOverview();
   testMainExits();
   testKeyCombo();
+  testPlural();
+  testLangFiles();
   std::printf("%d checks, %d failures\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;
 }

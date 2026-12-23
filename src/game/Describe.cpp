@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "Describe.h"
 
+#include "../core/Plural.h"
+
 #include <algorithm>
 
 #include "../core/Direction.h"
@@ -31,6 +33,7 @@ std::string Describer::name(Race r) const {
 
 std::string Describer::counted(const std::string& singular, int count) const {
   if (count == 1) return singular;
+  if (ctx_.tr.trOr("PLURAL_RULE", "") == "none") return ctx_.t("COUNTED", {arg(count), singular});
   std::string plural = singular;
   if (ctx_.tr.trOr("PLURAL_RULE", "") == "en" && !plural.empty()) {
     const auto ends = [&](const char* suf) {
@@ -46,6 +49,20 @@ std::string Describer::counted(const std::string& singular, int count) const {
 }
 
 std::string Describer::counted(UnitType t, int count) const {
+  // The language's plural rule picks the form: plural.<Type> for most
+  // counts, plural_few.<Type> for Polish and Russian 2-4, and the singular
+  // where the language uses it (1; 21 in Russian; always in Chinese).
+  const std::string rule = ctx_.tr.trOr("PLURAL_RULE", "");
+  if (rule != "en") {
+    if (count == 1) return name(t);
+    const PluralForm f = pluralForm(rule, count);
+    std::string form = name(t);
+    if (f == PluralForm::Few && ctx_.tr.primary().has("plural_few." + t.getName()))
+      form = ctx_.t("plural_few." + t.getName());
+    else if (f != PluralForm::One && ctx_.tr.primary().has("plural." + t.getName()))
+      form = ctx_.t("plural." + t.getName());
+    return ctx_.t("COUNTED", {arg(count), form});
+  }
   const std::string key = "plural." + t.getName();
   if (count != 1 && ctx_.tr.primary().has(key)) return ctx_.t("COUNTED", {arg(count), ctx_.t(key)});
   return counted(name(t), count);

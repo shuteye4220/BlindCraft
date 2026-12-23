@@ -2,6 +2,22 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.43
+
+- **Every language StarCraft comes in**: German, French, Brazilian
+  Portuguese, Polish, Italian, Russian, Korean, Simplified Chinese,
+  Traditional Chinese and Japanese, alongside English and the Spanish (Spain
+  and Latin America) contributed by sanslash332. Ctrl+L switches. Unit,
+  building, ability and upgrade names follow each language's StarCraft names
+  as far as known. These ten are machine translations by Claude and have not
+  yet been checked by native speakers, so please report anything that reads
+  wrong.
+- **Plurals for each language**: counts use the right form, including the
+  separate 2-4 forms of Polish and Russian ("2 Larwy", "5 Larw") and no
+  plural at all in Chinese, Japanese and Korean.
+- A new test checks that every language file keeps each line's {0}, {1}
+  placeholders, so a translation can't silently drop a number.
+
 ## v0.1.0-alpha.42
 
 - **Fog of war memory, as in StarCraft**: resources on explored ground and

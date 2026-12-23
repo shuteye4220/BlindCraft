@@ -4,7 +4,7 @@
 # después de "=" y LANGUAGE_NAME. Las claves que falten recurren al inglés, y
 # Ctrl+G en una partida escribe la lista de claves que faltan por traducir.
 LANGUAGE_NAME=Español (España)
-# "en" activa los plurales en inglés ("3 Marines"). Otros idiomas: dejar vacío.
+# "en" activa los plurales en inglés ("3 Marines"). Otros idiomas: dejar vacío (o pl, ru, fr, none).
 PLURAL_RULE=
 COUNTED={0} {1}
 OTHERS={0} más

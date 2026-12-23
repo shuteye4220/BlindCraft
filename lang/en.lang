@@ -4,7 +4,9 @@
 # after "=" and LANGUAGE_NAME. Missing keys fall back to English, and
 # Ctrl+G in a game writes the list of keys still to translate.
 LANGUAGE_NAME=English
-# "en" turns on English plurals ("3 Marines"). Other languages: leave empty.
+# "en" turns on English plurals ("3 Marines"). Other languages: empty for
+# one plural form (plural.<Type>=...), "fr" when 0 is singular too, "pl" or
+# "ru" for a separate 2-4 form (plural_few.<Type>=...), "none" for none.
 PLURAL_RULE=en
 COUNTED={0} {1}
 OTHERS={0} others
