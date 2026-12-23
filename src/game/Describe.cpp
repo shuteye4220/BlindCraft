@@ -177,7 +177,8 @@ std::string Describer::unitDetails(Unit u, bool withPlace) const {
   }
   if (p == Broodwar->self() && u->getType().producesLarva()) {
     const int larva = static_cast<int>(u->getLarva().size());
-    parts.push_back(counted(name(UnitTypes::Zerg_Larva), larva));
+    // Pass the UnitType directly so counted() can resolve plural.Zerg_Larva in non-English languages.
+    parts.push_back(counted(UnitTypes::Zerg_Larva, larva));
   }
   if ((u->isCloaked() || u->isBurrowed()) && p != Broodwar->self()) parts.push_back(ctx_.t("HIDDEN"));
   if (withPlace) parts.push_back(where(u->getTilePosition()));
