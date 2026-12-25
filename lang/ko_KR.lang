@@ -883,6 +883,19 @@ SQUARE_SEEN_EARLIER=전에 봄: {0}
 SQUARE_SEEN_RESOURCES=마지막으로 봤을 때 자원 약 {0} 남음
 SQUARE_FOGGED=시야 밖
 
+# ---- getting out of transports, bug reports
+DROP_NO_GROUND=근처에 {0}이(가) 내릴 빈 땅이 없습니다
+DROP_FAILED={0}이(가) {1}에서 내리지 못했습니다: {2}. Ctrl Shift F2로 무슨 일이 있었는지 보고서를 저장합니다.
+DROP_WHY_TIMEOUT=제때 빈 땅에 도착하지 못했습니다
+DROP_WHY_REFUSED=스타크래프트가 거기서 내리지 못하게 했습니다
+DROPPED_OFF={0}이(가) {1}에서 내렸습니다, {2}
+DROPPED_BUILDING={0}이(가) {1}에서 내려 {2}을(를) 지으러 갑니다
+BUILD_AFTER_DROP={0}이(가) 먼저 {1}에서 내린 뒤 {2}을(를) 짓습니다, {3} 구역
+REPORT_SAVED=버그 보고서를 BlindCraft 옆 reports 폴더에 {0}(으)로 저장하고 클립보드에 복사했습니다. Claude나 GitHub 이슈에 붙여넣으세요.
+REPORT_SAVED_NO_CLIP=버그 보고서를 BlindCraft 옆 reports 폴더에 {0}(으)로 저장했습니다.
+REPORT_FAILED=버그 보고서를 {0}에 저장할 수 없습니다
+HELP_REPORT=문제가 생겼나요? Ctrl Shift F2로 최근 5분을 버그 보고서로 저장하고 클립보드에 복사합니다.
+
 # ---- names of units, abilities and upgrades
 tech.Archon_Warp=아칸 합체
 tech.Burrowing=버로우

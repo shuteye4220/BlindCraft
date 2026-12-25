@@ -59,6 +59,9 @@ Bug reports from real games are very welcome.
   - SAPI voices on Windows.
   - Speech Dispatcher when running under Wine on Linux (experimental), so
     Orca users hear their usual voice.
+- **Bug reports.** Ctrl+Shift+F2 saves the last five minutes (keys, orders,
+  what your units did, what was said) to a file and the clipboard, ready to
+  paste into an issue.
 - **Translations.** Plain `lang/*.lang` files: English, Spanish (Spain and
   Latin America), German, French, Brazilian Portuguese, Polish, Italian,
   Russian, Korean, Simplified and Traditional Chinese, and Japanese. All but

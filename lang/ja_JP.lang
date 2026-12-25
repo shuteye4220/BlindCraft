@@ -883,6 +883,19 @@ SQUARE_SEEN_EARLIER=以前に見た: {0}
 SQUARE_SEEN_RESOURCES=最後に見たとき資源は約 {0} 残っていた
 SQUARE_FOGGED=視界の外
 
+# ---- getting out of transports, bug reports
+DROP_NO_GROUND=その近くに {0} が降りられる空き地がありません
+DROP_FAILED={0} は {1} から降りられませんでした: {2}。Ctrl Shift F2 で何が起きたかのレポートを保存します。
+DROP_WHY_TIMEOUT=時間内に空き地に着きませんでした
+DROP_WHY_REFUSED=スタークラフトがそこで降ろしませんでした
+DROPPED_OFF={0} が {1} から降りました、{2}
+DROPPED_BUILDING={0} が {1} から降りて {2} を建てに向かいます
+BUILD_AFTER_DROP={0} はまず {1} から降りて、{2} を建てます、区画 {3}
+REPORT_SAVED=バグレポートを BlindCraft の隣の reports フォルダーに {0} として保存し、クリップボードにコピーしました。Claude か GitHub の issue に貼り付けてください。
+REPORT_SAVED_NO_CLIP=バグレポートを BlindCraft の隣の reports フォルダーに {0} として保存しました。
+REPORT_FAILED=バグレポートを {0} に保存できません
+HELP_REPORT=うまくいかないときは Ctrl Shift F2 で直近 5 分をバグレポートとして保存し、クリップボードにコピーします。
+
 # ---- names of units, abilities and upgrades
 tech.Archon_Warp=アルコン合体
 tech.Burrowing=バロウ

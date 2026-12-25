@@ -547,7 +547,10 @@ void Session::sayHealth() {
   ctx_.say("GROUP_HEALTH", {arg(maxHp ? hp * 100 / maxHp : 0), arg(hurt), arg(static_cast<int>(selection_.size()))});
 }
 
-void Session::rtsHelp() { ctx_.say(zoom_ ? "HELP_RTS_ZOOM" : "HELP_RTS"); }
+void Session::rtsHelp() {
+  ctx_.say(zoom_ ? "HELP_RTS_ZOOM" : "HELP_RTS");
+  ctx_.announce("HELP_REPORT");
+}
 
 // ---------------------------------------------------------------- following
 

@@ -16,6 +16,7 @@
 #pragma once
 
 #include <deque>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -66,6 +67,8 @@ class Speech {
   void setEcho(Echo e) { echo_ = e; }
   // Also send messages to the braille display (NVDA and Tolk only).
   void setBraille(bool on) { braille_ = on; }
+  // Told every message said (for the bug-report journal), if set.
+  std::function<void(const std::string&)> onSay;
 
  private:
   void sayRaw(const std::string& text, bool interrupt);

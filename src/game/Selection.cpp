@@ -85,6 +85,9 @@ std::vector<Unit> Session::commandUnits() const {
     Unit u = unitAtCursor();
     if (u && u->getPlayer() == Broodwar->self()) result.push_back(u);
   }
+  // Whoever you command is watched for the bug report (the first few of a
+  // big group are enough to see what went wrong).
+  for (size_t i = 0; i < result.size() && i < 12; ++i) watch(result[i]);
   return result;
 }
 

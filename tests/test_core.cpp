@@ -20,6 +20,7 @@
 #include "core/EventBatcher.h"
 #include "core/Crc32.h"
 #include "core/StarKey.h"
+#include "core/Journal.h"
 #include "core/KeyCombo.h"
 #include "core/MapOverview.h"
 #include "core/Plural.h"
@@ -707,6 +708,26 @@ void testLangFiles() {
   CHECK(files >= 12);
 }
 
+void testJournal() {
+  bc::Journal j(3);
+  j.add(1000, "0:01", "key", "Ctrl+Q");
+  j.add(1500, "0:01", "say", "Probe 3");
+  j.add(2000, "0:02", "say", "Probe 3");  // repeat within 2 s: counted
+  CHECK(j.size() == 2);
+  const std::string t = j.text(3000, 60000);
+  CHECK(t.find("0:01 [-2.0s] key: Ctrl+Q\n") != std::string::npos);
+  CHECK(t.find("say: Probe 3 (x2)") != std::string::npos);
+  j.add(9000, "0:09", "say", "Probe 3");  // too late to count: a new line
+  j.add(9100, "0:09", "order", "two\nlines");
+  CHECK(j.size() == 3);  // the oldest dropped
+  const std::string u = j.text(9200, 1000);  // only the last second
+  CHECK(u.find("Ctrl+Q") == std::string::npos);
+  CHECK(u.find("order: two / lines") != std::string::npos);
+  bc::Journal big;
+  big.add(0, "", "say", std::string(5000, 'x'));
+  CHECK(big.text(0, 1000).size() < 700);
+}
+
 int main() {
   testText();
   testLang();
@@ -728,6 +749,7 @@ int main() {
   testKeyCombo();
   testPlural();
   testLangFiles();
+  testJournal();
   std::printf("%d checks, %d failures\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;
 }

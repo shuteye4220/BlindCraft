@@ -883,6 +883,19 @@ SQUARE_SEEN_EARLIER=visto prima: {0}
 SQUARE_SEEN_RESOURCES=circa {0} risorse rimaste all'ultima occhiata
 SQUARE_FOGGED=fuori vista
 
+# ---- getting out of transports, bug reports
+DROP_NO_GROUND=Non c'è terreno libero lì vicino dove {0} possa scendere
+DROP_FAILED={0} non è riuscito a scendere da {1}: {2}. Ctrl Maiusc F2 salva un rapporto di quello che è successo.
+DROP_WHY_TIMEOUT=non ha raggiunto un terreno libero in tempo
+DROP_WHY_REFUSED=StarCraft non l'ha fatto scendere lì
+DROPPED_OFF={0} è sceso da {1}, {2}
+DROPPED_BUILDING={0} è sceso da {1} e va a costruire {2}
+BUILD_AFTER_DROP={0} prima scende da {1}, poi costruisce {2}, quadrato {3}
+REPORT_SAVED=Rapporto di errore salvato come {0} nella cartella reports accanto a BlindCraft e copiato negli appunti: incollalo a Claude o in una issue di GitHub.
+REPORT_SAVED_NO_CLIP=Rapporto di errore salvato come {0} nella cartella reports accanto a BlindCraft.
+REPORT_FAILED=Impossibile salvare il rapporto di errore in {0}
+HELP_REPORT=Qualcosa è andato storto? Ctrl Maiusc F2 salva gli ultimi cinque minuti come rapporto di errore e lo copia negli appunti.
+
 # ---- names of units, abilities and upgrades
 plural.Protoss_Arbiter=Arbitri
 plural.Protoss_Arbiter_Tribunal=Tribunali dell'arbitro

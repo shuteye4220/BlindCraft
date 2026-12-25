@@ -883,6 +883,19 @@ SQUARE_SEEN_EARLIER=früher gesehen: {0}
 SQUARE_SEEN_RESOURCES=beim letzten Blick etwa {0} Rohstoffe übrig
 SQUARE_FOGGED=nicht in Sicht
 
+# ---- getting out of transports, bug reports
+DROP_NO_GROUND=Dort ist kein freier Boden, auf dem {0} aussteigen kann
+DROP_FAILED={0} konnte nicht aus {1} aussteigen: {2}. Steuerung Umschalt F2 speichert einen Bericht über das Geschehene.
+DROP_WHY_TIMEOUT=es kam nicht rechtzeitig zu freiem Boden
+DROP_WHY_REFUSED=StarCraft ließ es dort nicht aussteigen
+DROPPED_OFF={0} ist aus {1} ausgestiegen, {2}
+DROPPED_BUILDING={0} ist aus {1} ausgestiegen und baut {2}
+BUILD_AFTER_DROP={0} steigt zuerst aus {1} aus und baut dann {2}, Quadrat {3}
+REPORT_SAVED=Fehlerbericht als {0} im Ordner reports neben BlindCraft gespeichert und in die Zwischenablage kopiert: füge ihn bei Claude oder in ein GitHub-Issue ein.
+REPORT_SAVED_NO_CLIP=Fehlerbericht als {0} im Ordner reports neben BlindCraft gespeichert.
+REPORT_FAILED=Der Fehlerbericht konnte nicht in {0} gespeichert werden
+HELP_REPORT=Etwas schiefgegangen? Steuerung Umschalt F2 speichert die letzten fünf Minuten als Fehlerbericht und kopiert ihn in die Zwischenablage.
+
 # ---- names of units, abilities and upgrades
 plural.Protoss_Arbiter=Arbiter
 plural.Protoss_Arbiter_Tribunal=Arbitertribunale

@@ -2,6 +2,28 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.44
+
+- **Bug reports: Ctrl+Shift+F2.** Press it right after something goes wrong:
+  BlindCraft saves the last five minutes to `reports\` next to
+  BlindCraft.exe and copies it to the clipboard to paste into a chat or a
+  GitHub issue. It has every key and order (and what StarCraft answered),
+  what the units you commanded actually did, everything BlindCraft said,
+  and a snapshot of who you command and the ground under them. Nothing is
+  kept on disk until you ask.
+- **Getting out of transports works**: "Unload from Shuttle 1" over a cliff,
+  water or a building used to do nothing; now the Shuttle (Dropship,
+  Overlord) moves to the nearest open ground and lets the unit out, trying
+  again if StarCraft balks, and you hear when it's out or why it couldn't.
+  "Fly there and unload" also picks open ground and checks everyone got out.
+- **Orders to units inside a transport**: a build order to a Probe, SCV or
+  Drone in a transport drops it off by the building's spot, then it builds
+  ("Probe 3 gets out of Shuttle 1 first, then builds Pylon"). Move and
+  attack orders have the transport carry it there and let it out. Before,
+  StarCraft ignored them, or BlindCraft said there was no ground path.
+- Fixed: with unit voices off (or StarCraft's voices unreadable), giving an
+  order could freeze or crash BlindCraft.
+
 ## v0.1.0-alpha.43
 
 - **Every language StarCraft comes in**: German, French, Brazilian

@@ -885,3 +885,16 @@ CUE_USE_RACE_SOUND=Use each race's own StarCraft placement sound
 SQUARE_SEEN_EARLIER=seen earlier: {0}
 SQUARE_SEEN_RESOURCES=about {0} resources left when last seen
 SQUARE_FOGGED=not in sight
+
+# ---- getting out of transports, bug reports
+DROP_NO_GROUND=No open ground near there for {0} to get out onto
+DROP_FAILED={0} couldn't get out of {1}: {2}. Ctrl+Shift+F2 saves a report of what happened.
+DROP_WHY_TIMEOUT=it didn't get to open ground in time
+DROP_WHY_REFUSED=StarCraft wouldn't let it out there
+DROPPED_OFF={0} is out of {1}, {2}
+DROPPED_BUILDING={0} is out of {1} and going to build {2}
+BUILD_AFTER_DROP={0} gets out of {1} first, then builds {2}, square {3}
+REPORT_SAVED=Bug report saved as {0} in the reports folder next to BlindCraft, and copied to the clipboard: paste it to Claude, or into a GitHub issue.
+REPORT_SAVED_NO_CLIP=Bug report saved as {0} in the reports folder next to BlindCraft.
+REPORT_FAILED=Couldn't save the bug report to {0}
+HELP_REPORT=Something went wrong? Ctrl+Shift+F2 saves the last five minutes as a bug report and copies it to the clipboard.

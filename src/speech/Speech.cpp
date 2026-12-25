@@ -497,6 +497,7 @@ void Speech::say(const std::string& utf8, bool interrupt) {
   history_.push_back(text);
   if (history_.size() > 100) history_.pop_front();
   historyPos_ = history_.size() - 1;
+  if (onSay) onSay(text);
   sayRaw(text, interrupt);
 }
 

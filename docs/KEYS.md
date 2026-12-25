@@ -129,6 +129,15 @@ their transport's square. With one commanded, A offers "Unload from Bunker
 1". Transports say how many they carry. Tab skips units inside transports,
 since only the transport can be targeted.
 
+StarCraft only lets a unit out onto open ground under its transport, and
+ignores orders to a unit still inside, both silently. So BlindCraft does it
+for you: "Unload from Shuttle 1" over a cliff, water or a building makes the
+Shuttle move to the nearest open ground first; a move or attack order to a
+unit inside has its transport fly it there and let it out, and it goes on;
+a build order to a Probe, SCV or Drone inside ("Build Pylon" on low ground)
+has it dropped off next to the building's spot, then it builds. You hear
+"Probe 3 is out of Shuttle 1" when it's out, or why it couldn't get out.
+
 "One by one" keys pick a single unit and step to the next each press
 (Shift goes back), in number order; they say the unit and its number, what
 it's doing and, when it's not on your square, which square it's on.
@@ -304,6 +313,7 @@ work in single player.
 | F1 | Help |
 | F2 / F6 | Repeat the last message |
 | F5 / Shift+F2 | Previous messages |
+| Ctrl+Shift+F2 | Save a bug report (see below) |
 
 ### Settings
 
@@ -333,6 +343,21 @@ accepted, StarCraft's own placement sound for the building's race plays,
 panned toward the spot (BlindCraft finds it in StarCraft's sound list by
 name and logs which file; the "Building placed" cue can change it). Settings: `sound_<cue>`
 and `starcraft_sounds` in `blindcraft.ini`; the log says which loaded.
+
+### Bug reports
+
+When something doesn't work, press **Ctrl+Shift+F2** (in a game, in menus,
+in either control scheme) right after. BlindCraft writes
+`reports\BlindCraft-report-<date>-<time>.txt` next to BlindCraft.exe and
+copies the same text to the clipboard, so you can paste it straight into a
+chat with Claude or a GitHub issue. It holds the last five minutes: every
+key BlindCraft handled, every order it gave and what StarCraft answered,
+what the units you commanded actually did (their orders, where they were,
+which transport they were in), and everything BlindCraft said, including
+other players' chat lines. It ends with a snapshot: map, game time, who you
+command and the ground under them, your square and Tab target, and what
+BlindCraft is still following up. Nothing is written until you ask; chat
+you type goes to StarCraft and isn't in it.
 
 ### Changing keys
 
@@ -380,6 +405,7 @@ give the default keys.
 | W | Change the navigation filter (see below) |
 | Escape | Back to navigation, or stop speech |
 | F2 / Shift+F2 | Repeat the last message / go back through earlier ones |
+| Ctrl+Shift+F2 | Save a bug report (below) |
 | F12 | Next speech output (NVDA, Tolk, ZDSR, Boy, Speech Dispatcher, SAPI) |
 | Ctrl+L | Next language |
 | Ctrl+G | Write the untranslated keys of the current language to a file |

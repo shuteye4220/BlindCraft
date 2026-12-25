@@ -8,6 +8,7 @@
 #include <algorithm>
 
 #include "../core/Direction.h"
+#include "../core/KeyCombo.h"
 #include "../platform/Win.h"
 
 using namespace BWAPI;
@@ -36,6 +37,13 @@ void Session::setRtsControls(bool on) {
 
 void Session::onStart() {
   assignNumbers();
+  // Journal lines get the game time: "12:34".
+  ctx_.clock = [] {
+    if (!Broodwar->isInGame()) return std::string();
+    const int s = Broodwar->getFrameCount() / 24;
+    return std::to_string(s / 60) + (s % 60 < 10 ? ":0" : ":") + std::to_string(s % 60);
+  };
+  ctx_.note("game", "started on " + Broodwar->mapFileName());
   // Without this flag BWAPI blocks the player's own mouse and keyboard.
   Broodwar->enableFlag(Flag::UserInput);
   mapW_ = Broodwar->mapWidth();
@@ -95,6 +103,8 @@ void Session::onEnd(bool isWinner) {
 
 void Session::onFrame() {
   if (rts_) followGroup();
+  watchUnits();
+  if (!dropJobs_.empty() && Broodwar->getFrameCount() % 6 == 0) checkDropJobs();
   if (ctx_.nowMs - lastTickMs_ >= 1000) {
     lastTickMs_ = ctx_.nowMs;
     tick();
@@ -121,6 +131,15 @@ void Session::onKey(const KeyEvent& k) {
     case KeyEvent::Kind::ChatStarted: ctx_.say("CHAT_OPEN"); return;
     case KeyEvent::Kind::ChatEnded: ctx_.say("CHAT_CLOSED"); return;
     case KeyEvent::Kind::Key: break;
+  }
+  if (!k.repeat) {
+    const std::string name = KeyCombo{k.vk, k.ctrl, k.shift, k.alt}.name();
+    ctx_.note("key", name.empty() ? "key " + std::to_string(k.vk) : name);
+  }
+  // Ctrl+Shift+F2: a bug report of the last few minutes, from anywhere.
+  if (k.vk == VK_F2 && k.ctrl && k.shift) {
+    if (!k.repeat) writeReport();
+    return;
   }
   // F10 is StarCraft's game menu key; StarCraft's own menu doesn't read, so
   // BlindCraft's spoken one opens instead, over anything else.
@@ -367,6 +386,7 @@ void Session::help() {
   if (mode_ == Mode::Select) ctx_.say("HELP_SELECTION");
   else ctx_.say("HELP_NAVIGATION");
   ctx_.announce("HELP_GLOBAL");
+  ctx_.announce("HELP_REPORT");
 }
 
 } // namespace bc

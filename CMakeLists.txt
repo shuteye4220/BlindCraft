@@ -23,6 +23,7 @@ option(BLINDCRAFT_TESTS_ONLY "Build only the portable core and its tests" OFF)
 add_library(blindcraft_core STATIC
   src/core/ChkInfo.cpp
   src/core/Crc32.cpp
+  src/core/Journal.cpp
   src/core/KeyCombo.cpp
   src/core/MapOverview.cpp
   src/core/Plural.cpp
@@ -150,9 +151,11 @@ add_executable(BlindCraft
   src/game/MapInfo.cpp
   src/game/RtsControls.cpp
   src/game/Tracking.cpp
+  src/game/Transports.cpp
   src/game/UnitVoices.cpp
   src/game/Context.cpp
   src/game/Describe.cpp
+  src/game/Diagnostics.cpp
   src/game/Events.cpp
   src/game/Info.cpp
   src/game/Menu.cpp

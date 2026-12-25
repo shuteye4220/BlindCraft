@@ -102,6 +102,7 @@ void MenuStack::key(const KeyEvent& k) {
         return;
       }
       auto run = it->run;  // copy: running it may close or replace menus
+      ctx_.note("menu", (m.title.empty() ? std::string() : m.title + " > ") + it->label);
       if (!it->keepOpen) stack_.pop_back();
       run();
       return;

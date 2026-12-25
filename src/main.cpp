@@ -219,7 +219,11 @@ int run(int argc, char** argv) {
   if (!ctx.keys.start()) ctx.announce("ERR_KEYBOARD_HOOK");
 
   ctx.scDir = scDir;
-  ctx.log = [](const std::string& line) { appendToLog(exeDir(), line); };
+  ctx.log = [&ctx](const std::string& line) {
+    appendToLog(exeDir(), line);
+    ctx.note("log", line);
+  };
+  ctx.speech.onSay = [&ctx](const std::string& text) { ctx.note("say", text); };
   GameSetup setup(ctx, scDir);
   HANDLE ownProcess = nullptr;
 

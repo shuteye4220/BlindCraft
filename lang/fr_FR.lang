@@ -883,6 +883,19 @@ SQUARE_SEEN_EARLIER=vu plus tôt : {0}
 SQUARE_SEEN_RESOURCES=environ {0} ressources restantes à la dernière observation
 SQUARE_FOGGED=hors de vue
 
+# ---- getting out of transports, bug reports
+DROP_NO_GROUND=Pas de sol dégagé par là pour que {0} descende
+DROP_FAILED={0} n'a pas pu descendre de {1} : {2}. Ctrl Maj F2 enregistre un rapport de ce qui s'est passé.
+DROP_WHY_TIMEOUT=il n'a pas atteint de sol dégagé à temps
+DROP_WHY_REFUSED=StarCraft ne l'a pas laissé descendre là
+DROPPED_OFF={0} est descendu de {1}, {2}
+DROPPED_BUILDING={0} est descendu de {1} et va construire {2}
+BUILD_AFTER_DROP={0} descend d'abord de {1}, puis construit {2}, carré {3}
+REPORT_SAVED=Rapport de bogue enregistré sous {0} dans le dossier reports à côté de BlindCraft, et copié dans le presse-papiers : collez-le à Claude ou dans un ticket GitHub.
+REPORT_SAVED_NO_CLIP=Rapport de bogue enregistré sous {0} dans le dossier reports à côté de BlindCraft.
+REPORT_FAILED=Impossible d'enregistrer le rapport de bogue dans {0}
+HELP_REPORT=Un problème ? Ctrl Maj F2 enregistre les cinq dernières minutes comme rapport de bogue et le copie dans le presse-papiers.
+
 # ---- names of units, abilities and upgrades
 plural.Protoss_Arbiter=Arbitres
 plural.Protoss_Arbiter_Tribunal=Tribunaux des arbitres

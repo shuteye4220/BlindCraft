@@ -9,6 +9,7 @@
 
 #include "../audio/Audio.h"
 #include "../core/Config.h"
+#include "../core/Journal.h"
 #include "../core/Lang.h"
 #include "../core/Text.h"
 #include "../platform/KeyboardHook.h"
@@ -28,6 +29,13 @@ struct Context {
   uint64_t nowMs = 0;  // updated once per loop iteration
   std::string scDir;   // StarCraft's folder, for reading its archives
   std::function<void(const std::string&)> log;  // a line in BlindCraft's log, if set
+  // What just happened, for Ctrl+Shift+F2's bug report. `clock` labels each
+  // line (the game time during a match).
+  Journal journal;
+  std::function<std::string()> clock;
+  void note(const std::string& kind, const std::string& text) {
+    journal.add(nowMs, clock ? clock() : std::string(), kind, text);
+  }
 
   // Translate and speak. `interrupt` cuts off what is being said.
   void say(const std::string& key, const std::vector<std::string>& args = {},

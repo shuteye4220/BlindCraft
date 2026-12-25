@@ -883,6 +883,19 @@ SQUARE_SEEN_EARLIER=之前看到：{0}
 SQUARE_SEEN_RESOURCES=上次看到时约剩 {0} 资源
 SQUARE_FOGGED=视野外
 
+# ---- getting out of transports, bug reports
+DROP_NO_GROUND=那附近没有可以让{0}下来的空地
+DROP_FAILED={0}没能从{1}下来：{2}。按 Ctrl Shift F2 保存一份发生经过的报告。
+DROP_WHY_TIMEOUT=没能及时到达空地
+DROP_WHY_REFUSED=星际争霸不让它在那里下来
+DROPPED_OFF={0}已从{1}下来，{2}
+DROPPED_BUILDING={0}已从{1}下来，要去建造{2}
+BUILD_AFTER_DROP={0}先从{1}下来，再建造{2}，区域 {3}
+REPORT_SAVED=错误报告已保存为 BlindCraft 旁边 reports 文件夹中的 {0}，并已复制到剪贴板：粘贴给 Claude 或 GitHub 问题即可。
+REPORT_SAVED_NO_CLIP=错误报告已保存为 BlindCraft 旁边 reports 文件夹中的 {0}。
+REPORT_FAILED=无法将错误报告保存到 {0}
+HELP_REPORT=出问题了？按 Ctrl Shift F2 将最近五分钟保存为错误报告并复制到剪贴板。
+
 # ---- names of units, abilities and upgrades
 tech.Archon_Warp=执政官合体
 tech.Burrowing=潜地
