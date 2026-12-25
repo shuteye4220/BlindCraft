@@ -896,6 +896,12 @@ REPORT_SAVED_NO_CLIP=버그 보고서를 BlindCraft 옆 reports 폴더에 {0}(�
 REPORT_FAILED=버그 보고서를 {0}에 저장할 수 없습니다
 HELP_REPORT=문제가 생겼나요? Ctrl Shift F2로 최근 5분을 버그 보고서로 저장하고 클립보드에 복사합니다.
 
+# ---- footsteps and engines
+MOVE_SOUNDS=움직이는 유닛의 발소리와 엔진 소리
+MOVE_SOUNDS_OWN=지휘 중인 유닛: {0}
+MOVE_SOUNDS_ENEMY=내 구역이나 옆 구역에서 움직이는 적: {0}
+MOVE_SOUNDS_VOLUME=음량: {0}퍼센트, Enter로 다음 단계
+
 # ---- names of units, abilities and upgrades
 tech.Archon_Warp=아칸 합체
 tech.Burrowing=버로우

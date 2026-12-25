@@ -896,6 +896,12 @@ REPORT_SAVED_NO_CLIP=Rapport de bogue enregistré sous {0} dans le dossier repor
 REPORT_FAILED=Impossible d'enregistrer le rapport de bogue dans {0}
 HELP_REPORT=Un problème ? Ctrl Maj F2 enregistre les cinq dernières minutes comme rapport de bogue et le copie dans le presse-papiers.
 
+# ---- footsteps and engines
+MOVE_SOUNDS=Pas et moteurs des unités en mouvement
+MOVE_SOUNDS_OWN=Ceux que vous commandez : {0}
+MOVE_SOUNDS_ENEMY=Ennemis en mouvement sur votre carré ou à côté : {0}
+MOVE_SOUNDS_VOLUME=Volume : {0} pour cent ; Entrée pour le niveau suivant
+
 # ---- names of units, abilities and upgrades
 plural.Protoss_Arbiter=Arbitres
 plural.Protoss_Arbiter_Tribunal=Tribunaux des arbitres

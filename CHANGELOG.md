@@ -2,6 +2,19 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.45
+
+- **Footsteps and engine sounds**: the units you command make a sound while
+  they move, so you hear them set off, travel and stop. Walkers step in time
+  with their speed (taps for infantry, claw ticks for Zerglings and small
+  Zerg, thuds for tanks and other big units); hovering units hum and flying
+  ones rush through the air, rising in pitch with speed. Each group is one
+  sound, panned toward it and quieter with distance. Enemies you can see
+  moving on your square or the ones next to it are heard too, with a low
+  undertone. F10, Settings, Sounds, "Footsteps and engines" switches each
+  on or off and sets the volume. First version: tell us what's too loud,
+  too busy or hard to tell apart.
+
 ## v0.1.0-alpha.44
 
 - **Bug reports: Ctrl+Shift+F2.** Press it right after something goes wrong:

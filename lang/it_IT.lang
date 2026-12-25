@@ -896,6 +896,12 @@ REPORT_SAVED_NO_CLIP=Rapporto di errore salvato come {0} nella cartella reports 
 REPORT_FAILED=Impossibile salvare il rapporto di errore in {0}
 HELP_REPORT=Qualcosa è andato storto? Ctrl Maiusc F2 salva gli ultimi cinque minuti come rapporto di errore e lo copia negli appunti.
 
+# ---- footsteps and engines
+MOVE_SOUNDS=Passi e motori delle unità in movimento
+MOVE_SOUNDS_OWN=Chi comandi: {0}
+MOVE_SOUNDS_ENEMY=Nemici in movimento nel tuo quadrato o accanto: {0}
+MOVE_SOUNDS_VOLUME=Volume: {0} per cento; Invio per il livello successivo
+
 # ---- names of units, abilities and upgrades
 plural.Protoss_Arbiter=Arbitri
 plural.Protoss_Arbiter_Tribunal=Tribunali dell'arbitro

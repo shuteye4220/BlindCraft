@@ -896,6 +896,12 @@ REPORT_SAVED_NO_CLIP=Отчёт об ошибке сохранён как {0} в
 REPORT_FAILED=Не удалось сохранить отчёт об ошибке в {0}
 HELP_REPORT=Что-то пошло не так? Ctrl Shift F2 сохраняет последние пять минут как отчёт об ошибке и копирует его в буфер обмена.
 
+# ---- footsteps and engines
+MOVE_SOUNDS=Шаги и двигатели движущихся юнитов
+MOVE_SOUNDS_OWN=Те, кем вы командуете: {0}
+MOVE_SOUNDS_ENEMY=Враги, движущиеся в вашем квадрате или рядом: {0}
+MOVE_SOUNDS_VOLUME=Громкость: {0} процентов; Enter — следующий уровень
+
 # ---- names of units, abilities and upgrades
 plural.Protoss_Arbiter=Арбитров
 plural.Protoss_Arbiter_Tribunal=Трибуналов арбитров

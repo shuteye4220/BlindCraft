@@ -23,6 +23,7 @@
 #include "core/Journal.h"
 #include "core/KeyCombo.h"
 #include "core/MapOverview.h"
+#include "core/MoveSound.h"
 #include "core/Plural.h"
 #include "core/UnitSounds.h"
 #include "core/Wav.h"
@@ -728,6 +729,22 @@ void testJournal() {
   CHECK(big.text(0, 1000).size() < 700);
 }
 
+void testMoveSound() {
+  using bc::Gait;
+  CHECK_EQ(bc::stepIntervalFrames(Gait::Light, 4.0), 10);  // a Marine
+  CHECK(bc::stepIntervalFrames(Gait::Skitter, 5.5) < bc::stepIntervalFrames(Gait::Light, 5.5));
+  CHECK(bc::stepIntervalFrames(Gait::Heavy, 4.0) > 10);
+  CHECK_EQ(bc::stepIntervalFrames(Gait::Light, 0.0), 30);  // clamped, never a division by zero
+  CHECK_EQ(bc::stepIntervalFrames(Gait::Skitter, 100.0), 4);
+  CHECK(bc::groupGain(0, 0) == 0.0f);
+  CHECK(bc::groupGain(6, 0) > bc::groupGain(1, 0));
+  CHECK(bc::groupGain(12, 0) == bc::groupGain(6, 0));  // a crowd isn't a roar
+  CHECK(bc::groupGain(1, 30) < bc::groupGain(1, 5));
+  CHECK(bc::groupGain(1, 1e9) > 0.1f);  // still heard at the edge of the area
+  CHECK(bc::humHz(Gait::Air, true, 4) < bc::humHz(Gait::Air, false, 4));  // enemies lower
+  CHECK(bc::humHz(Gait::Hover, false, 6) > bc::humHz(Gait::Hover, false, 2));
+}
+
 int main() {
   testText();
   testLang();
@@ -750,6 +767,7 @@ int main() {
   testPlural();
   testLangFiles();
   testJournal();
+  testMoveSound();
   std::printf("%d checks, %d failures\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;
 }

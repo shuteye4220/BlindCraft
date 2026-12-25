@@ -896,6 +896,12 @@ REPORT_SAVED_NO_CLIP=Fehlerbericht als {0} im Ordner reports neben BlindCraft ge
 REPORT_FAILED=Der Fehlerbericht konnte nicht in {0} gespeichert werden
 HELP_REPORT=Etwas schiefgegangen? Steuerung Umschalt F2 speichert die letzten fünf Minuten als Fehlerbericht und kopiert ihn in die Zwischenablage.
 
+# ---- footsteps and engines
+MOVE_SOUNDS=Schritte und Antriebe sich bewegender Einheiten
+MOVE_SOUNDS_OWN=Wen du befehligst: {0}
+MOVE_SOUNDS_ENEMY=Feinde, die sich auf oder neben deinem Quadrat bewegen: {0}
+MOVE_SOUNDS_VOLUME=Lautstärke: {0} Prozent; Eingabe für die nächste Stufe
+
 # ---- names of units, abilities and upgrades
 plural.Protoss_Arbiter=Arbiter
 plural.Protoss_Arbiter_Tribunal=Arbitertribunale

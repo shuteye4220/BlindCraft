@@ -97,6 +97,7 @@ void Session::onStart() {
 }
 
 void Session::onEnd(bool isWinner) {
+  silenceMovement();
   flushBatches();
   ctx_.say(isWinner ? "VICTORY" : "DEFEAT", {}, false);
 }
@@ -104,6 +105,7 @@ void Session::onEnd(bool isWinner) {
 void Session::onFrame() {
   if (rts_) followGroup();
   watchUnits();
+  if (Broodwar->getFrameCount() % 2 == 0) movementSounds();
   if (!dropJobs_.empty() && Broodwar->getFrameCount() % 6 == 0) checkDropJobs();
   if (ctx_.nowMs - lastTickMs_ >= 1000) {
     lastTickMs_ = ctx_.nowMs;

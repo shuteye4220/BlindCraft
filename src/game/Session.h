@@ -22,6 +22,9 @@ namespace bc {
 class Session {
  public:
   explicit Session(Context& ctx);
+  ~Session() { silenceMovement(); }
+  Session(const Session&) = delete;
+  Session& operator=(const Session&) = delete;
 
   void onStart();
   void onFrame();
@@ -221,6 +224,12 @@ class Session {
                BWAPI::Position goTo = BWAPI::Positions::Invalid, bool sendTransport = true);
   void cancelDropJobs(const std::vector<BWAPI::Unit>& units);
   void checkDropJobs();  // a few times a second
+
+  // ---- footsteps and engine sounds (Movement.cpp)
+  void movementSounds();   // every other frame
+  void silenceMovement();  // fades out the hums (game over, sounds off)
+  void openMovementSounds(size_t at = 0, bool reopen = false);  // reopen: quietly, after a change
+  int nextStepFrame_[2][5] = {};  // [who you command, enemies][gait]: when the next step falls
 
   // ---- bug reports (Diagnostics.cpp)
   // Units you commanded lately, their transports and passengers: what they

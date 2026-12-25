@@ -896,6 +896,12 @@ REPORT_SAVED_NO_CLIP=错误报告已保存为 BlindCraft 旁边 reports 文件�
 REPORT_FAILED=无法将错误报告保存到 {0}
 HELP_REPORT=出问题了？按 Ctrl Shift F2 将最近五分钟保存为错误报告并复制到剪贴板。
 
+# ---- footsteps and engines
+MOVE_SOUNDS=移动单位的脚步声和引擎声
+MOVE_SOUNDS_OWN=你指挥的单位：{0}
+MOVE_SOUNDS_ENEMY=在你的区域或相邻区域移动的敌人：{0}
+MOVE_SOUNDS_VOLUME=音量：百分之{0}；按 Enter 切换到下一级
+
 # ---- names of units, abilities and upgrades
 tech.Archon_Warp=执政官合体
 tech.Burrowing=潜地

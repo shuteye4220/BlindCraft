@@ -344,6 +344,23 @@ panned toward the spot (BlindCraft finds it in StarCraft's sound list by
 name and logs which file; the "Building placed" cue can change it). Settings: `sound_<cue>`
 and `starcraft_sounds` in `blindcraft.ini`; the log says which loaded.
 
+### Footsteps and engines
+
+You hear the units you command move: footsteps for walkers, in time with
+their speed (soft taps for Marines, Zealots and Ghosts, quick claw ticks
+for Zerglings, Hydralisks and other smaller Zerg, deep thuds for Siege Tanks,
+Ultralisks, Dragoons, Goliaths, Reavers and Lurkers), a soft hum for
+hovering units (Vultures, workers, Archons), and air rushing past for
+anything flying, rising in pitch as it speeds up. A group is one sound,
+like a squad, not one per unit, panned toward where it is and quieter
+farther from your view; when it stops, so does the sound. Workers going to
+and from minerals or gas stay quiet. Enemies you can see moving on your
+square or the eight around it (within 12 tiles of the cursor in classic
+controls or zoomed in) are heard the same way, with a low undertone on
+their steps and a lower air sound. F10, Settings, Sounds, "Footsteps and
+engines" turns each on or off and sets their volume (`move_sounds_own`,
+`move_sounds_enemy`, `move_sounds_volume` in `blindcraft.ini`).
+
 ### Bug reports
 
 When something doesn't work, press **Ctrl+Shift+F2** (in a game, in menus,

@@ -16,6 +16,8 @@
 #include <memory>
 #include <vector>
 
+#include "../core/MoveSound.h"
+
 namespace bc {
 
 enum class Terrain { Low, High, Unwalkable, Unexplored };
@@ -64,6 +66,15 @@ class Audio {
   bool hasCue(Cue c) const { return cues_[static_cast<size_t>(c)] != nullptr; }
   // Play a recording without stopping a unit's voice.
   void playSound(std::shared_ptr<const std::vector<float>> samples, float pan, float gain);
+
+  // Moving units. One footstep of a walking group (enemies get a low
+  // undertone), `delayMs` from now so a squad's steps don't land together.
+  void footstep(Gait g, float pan, float gain, bool enemy, int delayMs = 0);
+  // A continuous hum for hovering or flying units, one per slot (0 to
+  // kHumSlots-1). It glides to the new pitch, pan and loudness; gain 0
+  // fades it out.
+  static constexpr int kHumSlots = 4;
+  void setHum(int slot, Gait g, double hz, float pan, float gain);
   static constexpr unsigned kSampleRate = 44100;
 
  private:

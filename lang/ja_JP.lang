@@ -896,6 +896,12 @@ REPORT_SAVED_NO_CLIP=バグレポートを BlindCraft の隣の reports フォ�
 REPORT_FAILED=バグレポートを {0} に保存できません
 HELP_REPORT=うまくいかないときは Ctrl Shift F2 で直近 5 分をバグレポートとして保存し、クリップボードにコピーします。
 
+# ---- footsteps and engines
+MOVE_SOUNDS=移動中のユニットの足音とエンジン音
+MOVE_SOUNDS_OWN=指揮中のユニット: {0}
+MOVE_SOUNDS_ENEMY=自分の区画か隣の区画で動く敵: {0}
+MOVE_SOUNDS_VOLUME=音量: {0} パーセント、Enter で次の段階
+
 # ---- names of units, abilities and upgrades
 tech.Archon_Warp=アルコン合体
 tech.Burrowing=バロウ

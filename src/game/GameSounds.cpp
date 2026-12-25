@@ -93,6 +93,7 @@ void Session::openSoundPicker(size_t at) {
     loadCueSounds();
     openSoundPicker(1);
   }});
+  page.items.push_back({ctx_.t("MOVE_SOUNDS"), [this] { openMovementSounds(); }});
   for (int i = 0; i < kCueCount; ++i) {
     std::string now = cueSetting(i);
     if (now.empty()) now = kCues[i].def ? kCues[i].def : (kCues[i].cue == Cue::Placed ? "race" : "tone");

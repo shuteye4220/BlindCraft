@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "Audio.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -24,7 +25,7 @@ constexpr uint32_t kRate = 44100;
 constexpr size_t kMaxVoices = 32;
 constexpr double kTwoPi = 6.283185307179586;
 
-enum class Wave : uint8_t { Sine, Triangle, Square, Noise, Sample, SampleFx };
+enum class Wave : uint8_t { Sine, Triangle, Square, Noise, NoiseLow, Sample, SampleFx };
 
 struct Voice {
   Wave wave = Wave::Sine;
@@ -32,7 +33,19 @@ struct Voice {
   uint32_t delay = 0, length = 0, pos = 0;
   float gain = 0.3f, left = 0.7f, right = 0.7f;
   bool active = false;
+  float lp = 0, lpA = -1, lpGain = 1;  // Wave::NoiseLow: low-pass state; `freq` is the cut-off
   std::shared_ptr<const std::vector<float>> sample;  // Wave::Sample only
+};
+
+// A continuous sound the game thread steers; the audio thread glides to
+// the targets so changes never click.
+struct Hum {
+  std::atomic<float> targetGain{0}, targetPan{0}, targetHz{120};
+  std::atomic<int> kind{static_cast<int>(Gait::Hover)};
+  float gain = 0, pan = 0, hz = 120;
+  double phase = 0, wobble = 0;
+  float lp1 = 0, lp2 = 0;
+  float a = 0.1f, aGain = 1, aHz = -1;  // air's low-pass, recomputed as the pitch glides
 };
 
 double hzOf(double midi) { return 440.0 * std::pow(2.0, (midi - 69.0) / 12.0); }
@@ -45,6 +58,7 @@ struct Audio::Impl {
   std::mutex pendingMutex;
   std::vector<Voice> pending;  // filled by the game thread
   Voice voices[kMaxVoices];    // owned by the audio thread
+  Hum hums[Audio::kHumSlots];
   uint32_t noise = 0x12345678u;
 
   float noiseSample() {
@@ -102,6 +116,17 @@ struct Audio::Impl {
             break;
           }
           case Wave::Square: s = std::sin(v.phase) >= 0 ? 0.6f : -0.6f; break;
+          case Wave::NoiseLow: {
+            // One-pole low-pass: lower cut-off, duller step. Scaled back up
+            // so a low cut-off isn't much quieter.
+            if (v.lpA < 0) {  // worked out once: the cut-off doesn't glide
+              v.lpA = static_cast<float>(1.0 - std::exp(-kTwoPi * std::max(20.0, v.freq) / kRate));
+              v.lpGain = std::min(6.0f, std::sqrt((2.0f - v.lpA) / v.lpA) * 0.5f);
+            }
+            v.lp += v.lpA * (noiseSample() - v.lp);
+            s = v.lp * v.lpGain;
+            break;
+          }
           default: s = noiseSample(); break;
         }
         v.phase += kTwoPi * f / kRate;
@@ -115,6 +140,44 @@ struct Audio::Impl {
         l += s * v.left;
         r += s * v.right;
         if (++v.pos >= v.length) v.active = false;
+      }
+      for (auto& h : hums) {
+        const float tg = h.targetGain.load(std::memory_order_relaxed);
+        if (tg <= 0 && h.gain < 1e-4f) {
+          h.gain = 0;
+          continue;
+        }
+        h.gain += (tg - h.gain) * 0.0004f;  // ~60 ms glide
+        h.pan += (h.targetPan.load(std::memory_order_relaxed) - h.pan) * 0.0004f;
+        h.hz += (h.targetHz.load(std::memory_order_relaxed) - h.hz) * 0.0002f;
+        float s;
+        if (h.kind.load(std::memory_order_relaxed) == static_cast<int>(Gait::Air)) {
+          // Air rushing past: two-pole low-passed noise, with a faint low engine tone.
+          if (std::fabs(h.hz - h.aHz) > 2.0f) {
+            h.aHz = h.hz;
+            h.a = static_cast<float>(1.0 - std::exp(-kTwoPi * std::max(20.0f, h.hz) / kRate));
+            h.aGain = std::min(8.0f, std::sqrt((2.0f - h.a) / h.a)) * 0.8f;
+          }
+          h.lp1 += h.a * (noiseSample() - h.lp1);
+          h.lp2 += h.a * (h.lp1 - h.lp2);
+          s = h.lp2 * h.aGain +
+              0.15f * static_cast<float>(std::sin(h.phase));
+          h.phase += kTwoPi * (h.hz * 0.2) / kRate;
+        } else {
+          // Hover: a soft hum and its octave, with a slow wobble.
+          const double p = h.phase / kTwoPi;
+          const float tri = static_cast<float>(4.0 * std::fabs(2 * p - std::floor(2 * p + 0.5)) - 1.0);
+          s = (0.6f * static_cast<float>(std::sin(h.phase)) + 0.25f * tri) *
+              (1.0f + 0.15f * static_cast<float>(std::sin(h.wobble)));
+          h.phase += kTwoPi * h.hz / kRate;
+          h.wobble += kTwoPi * 6.0 / kRate;
+          if (h.wobble > kTwoPi) h.wobble -= kTwoPi;
+        }
+        if (h.phase > kTwoPi) h.phase -= kTwoPi;
+        const double ang = (std::clamp(h.pan, -1.0f, 1.0f) + 1.0) * 0.25 * 3.14159265358979;
+        s *= h.gain;
+        l += s * static_cast<float>(std::cos(ang));
+        r += s * static_cast<float>(std::sin(ang));
       }
       l *= vol;
       r *= vol;
@@ -287,6 +350,36 @@ void Audio::playVoice(std::shared_ptr<const std::vector<float>> samples, float p
   v.length = static_cast<uint32_t>(samples->size());
   v.sample = std::move(samples);
   impl_->queue(std::move(v), pan, gain, 0);
+}
+
+void Audio::footstep(Gait g, float pan, float gain, bool enemy, int delayMs) {
+  if (!enabled_ || gain <= 0) return;
+  switch (g) {
+    case Gait::Light:  // a soft tap
+      impl_->add(Wave::NoiseLow, 1800, 1800, 35, pan, 0.22f * gain, delayMs);
+      impl_->add(Wave::Sine, 180, 120, 30, pan, 0.12f * gain, delayMs);
+      break;
+    case Gait::Skitter:  // claws: two quick light ticks
+      impl_->add(Wave::NoiseLow, 3500, 3500, 16, pan, 0.16f * gain, delayMs);
+      impl_->add(Wave::NoiseLow, 3000, 3000, 14, pan, 0.12f * gain, delayMs + 40);
+      break;
+    case Gait::Heavy:  // a deep thud
+      impl_->add(Wave::Sine, 70, 45, 140, pan, 0.40f * gain, delayMs);
+      impl_->add(Wave::NoiseLow, 400, 400, 90, pan, 0.22f * gain, delayMs);
+      break;
+    default: return;
+  }
+  if (enemy) impl_->add(Wave::Triangle, 98, 92, 60, pan, 0.10f * gain, delayMs);
+}
+
+void Audio::setHum(int slot, Gait g, double hz, float pan, float gain) {
+  if (slot < 0 || slot >= kHumSlots) return;
+  Hum& h = impl_->hums[slot];
+  if (!enabled_ || !impl_->running) gain = 0;
+  h.kind.store(static_cast<int>(g == Gait::Air ? Gait::Air : Gait::Hover), std::memory_order_relaxed);
+  h.targetHz.store(static_cast<float>(hz), std::memory_order_relaxed);
+  h.targetPan.store(pan, std::memory_order_relaxed);
+  h.targetGain.store(gain, std::memory_order_relaxed);
 }
 
 void Audio::setCue(Cue c, std::shared_ptr<const std::vector<float>> samples) {

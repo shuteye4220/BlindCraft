@@ -898,3 +898,9 @@ REPORT_SAVED=Bug report saved as {0} in the reports folder next to BlindCraft, a
 REPORT_SAVED_NO_CLIP=Bug report saved as {0} in the reports folder next to BlindCraft.
 REPORT_FAILED=Couldn't save the bug report to {0}
 HELP_REPORT=Something went wrong? Ctrl+Shift+F2 saves the last five minutes as a bug report and copies it to the clipboard.
+
+# ---- footsteps and engines
+MOVE_SOUNDS=Footsteps and engines of moving units
+MOVE_SOUNDS_OWN=Who you command: {0}
+MOVE_SOUNDS_ENEMY=Enemies moving on or next to your square: {0}
+MOVE_SOUNDS_VOLUME=Volume: {0} percent; Enter for the next step
