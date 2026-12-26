@@ -18,6 +18,7 @@
 // logged or stored beyond a short in-memory queue for the game loop.
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <deque>
@@ -38,7 +39,11 @@ struct KeyEvent {
 
 class KeyboardHook {
  public:
-  KeyboardHook() = default;
+  KeyboardHook() {
+    // Explicit zero-initialization for strict C++17 MSVC /permissive- portability
+    // (prior to C++20 P0883R2, std::atomic default construction does not zero-init).
+    for (auto& key : extraAltKeys_) key.store(false, std::memory_order_relaxed);
+  }
   ~KeyboardHook() { stop(); }
   KeyboardHook(const KeyboardHook&) = delete;
   KeyboardHook& operator=(const KeyboardHook&) = delete;
@@ -54,6 +59,10 @@ class KeyboardHook {
   // Sound RTS controls (the default): F7 opens chat, Shift+Enter is ours,
   // and a few Alt shortcuts belong to BlindCraft. Classic: Shift+Enter chats.
   void setRtsControls(bool v) { rts_.store(v); }
+  // Registers extra Alt+<vk> combinations to capture while Sound RTS controls
+  // are active (populated dynamically from KeyMap triggers). OS-critical keys
+  // (Alt+Tab, Alt+F4) are always excluded so system navigation never breaks.
+  void setExtraAltKeys(const std::array<bool, 256>& vks);
   // Presses a key in StarCraft as if typed (the hook lets it through).
   static void typeKey(uint16_t vk);
   bool passthrough() const { return passthrough_.load(); }
@@ -76,6 +85,9 @@ class KeyboardHook {
   std::atomic<bool> chat_{false};
   std::atomic<bool> captureAll_{false};
   std::atomic<bool> rts_{true};
+  // Direct lock-free lookup table (one flag per virtual-key code 0..255) of
+  // extra Alt+<vk> shortcuts to capture in RTS mode.
+  std::atomic<bool> extraAltKeys_[256];
   bool swallowedDown_[256] = {};  // touched only on the hook thread
   bool held_[256] = {};           // for auto-repeat detection, hook thread only
   std::mutex mutex_;

@@ -904,3 +904,13 @@ MOVE_SOUNDS=Footsteps and engines of moving units
 MOVE_SOUNDS_OWN=Who you command: {0}
 MOVE_SOUNDS_ENEMY=Enemies moving on or next to your square: {0}
 MOVE_SOUNDS_VOLUME=Volume: {0} percent; Enter for the next step
+
+# ---- quick-command shortcut layers
+QUICK_LAYER_ACTIONS=Actions
+QUICK_LAYER_PRODUCE=Train
+QUICK_LAYER_BUILD=Build
+QUICK_LAYER_BUILD_ADV=Advanced build
+QUICK_NO_ORDERS=No {0} orders available for your selection
+QUICK_NO_MATCH=No shortcut for that key
+QUICK_CANCELLED=Cancelled
+QUICK_HELP={0}: {1}

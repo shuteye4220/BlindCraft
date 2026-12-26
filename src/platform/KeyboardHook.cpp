@@ -82,6 +82,14 @@ void KeyboardHook::typeKey(uint16_t vk) {
   SendInput(2, in, sizeof(INPUT));
 }
 
+void KeyboardHook::setExtraAltKeys(const std::array<bool, 256>& vks) {
+  for (size_t vk = 0; vk < 256; ++vk) {
+    // Never swallow Windows task switching or window close shortcuts.
+    const bool allow = vks[vk] && vk != VK_TAB && vk != VK_F4;
+    extraAltKeys_[vk].store(allow, std::memory_order_relaxed);
+  }
+}
+
 bool KeyboardHook::poll(KeyEvent& out) {
   std::lock_guard<std::mutex> lock(mutex_);
   if (queue_.empty()) return false;
@@ -164,11 +172,11 @@ bool KeyboardHook::handle(WPARAM msg, const KBDLLHOOKSTRUCT& k) {
   if (passthrough_.load()) return false;
 
   // Alt shortcuts stay StarCraft's and Windows's (Alt+Tab, Alt+F4, Alt+X...)
-  // except the few the Sound RTS controls use. F10 and Pause are ours in
-  // both schemes: F10 opens BlindCraft's game menu, which reads aloud.
+  // except the Sound RTS shortcuts and any custom Alt triggers configured in KeyMap.
   if (alt) {
-    const bool ours = rts_.load() && (vk == 'R' || vk == 'G' || vk == 'E' || vk == 'D' || vk == 'S' ||
-                                      vk == 'W' || vk == VK_PRIOR || vk == VK_NEXT);
+    const bool extraAlt = extraAltKeys_[vk].load(std::memory_order_relaxed);
+    const bool ours = rts_.load() && (extraAlt || vk == 'R' || vk == 'G' || vk == 'E' || vk == 'D' ||
+                                      vk == 'S' || vk == 'W' || vk == VK_PRIOR || vk == VK_NEXT);
     if (!ours) return false;
     e.alt = true;
     push(e);

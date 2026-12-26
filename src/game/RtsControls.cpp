@@ -473,20 +473,15 @@ std::vector<MenuItem> Session::currentOrders() {
   return out;
 }
 
-void Session::cycleOrder(int dir) {
-  auto orders = currentOrders();
-  if (orders.empty()) {
-    ctx_.audio.error();
-    ctx_.say(selection_.empty() ? "NO_UNITS_SELECTED" : "NO_ORDERS");
-    return;
-  }
-  size_t i = 0;
-  auto it = std::find_if(orders.begin(), orders.end(), [&](const MenuItem& o) { return orderName(o.label) == orderKey_; });
-  if (it == orders.end()) i = dir > 0 ? 0 : orders.size() - 1;
-  else i = (static_cast<size_t>(it - orders.begin()) + orders.size() + static_cast<size_t>(dir)) % orders.size();
-  orderKey_ = orderName(orders[i].label);
+void Session::setOrderFocus(const MenuItem& item) {
+  orderKey_ = orderName(item.label);
+  lastRunOrder_ = orderKey_;
+}
+
+void Session::announceSelectedOrder(const MenuItem& item) {
+  orderKey_ = orderName(item.label);
   ctx_.audio.menuMove();
-  std::string text = orders[i].label;
+  std::string text = item.label;
   // Build orders: say straight away whether it fits where you are.
   const UnitType b = chosenBuilding();
   if (b != UnitTypes::None && !zoom_ && !target_) {
@@ -498,6 +493,20 @@ void Session::cycleOrder(int dir) {
     text += ". " + (Broodwar->canBuildHere(p, b) ? ctx_.t("BUILD_FITS_HERE") : ctx_.t("BUILD_NOT_HERE_NEARBY"));
   }
   ctx_.sayText(text);
+}
+
+void Session::cycleOrder(int dir) {
+  auto orders = currentOrders();
+  if (orders.empty()) {
+    ctx_.audio.error();
+    ctx_.say(selection_.empty() ? "NO_UNITS_SELECTED" : "NO_ORDERS");
+    return;
+  }
+  size_t i = 0;
+  auto it = std::find_if(orders.begin(), orders.end(), [&](const MenuItem& o) { return orderName(o.label) == orderKey_; });
+  if (it == orders.end()) i = dir > 0 ? 0 : orders.size() - 1;
+  else i = (static_cast<size_t>(it - orders.begin()) + orders.size() + static_cast<size_t>(dir)) % orders.size();
+  announceSelectedOrder(orders[i]);
 }
 
 void Session::runOrder(bool queue, bool previous) {

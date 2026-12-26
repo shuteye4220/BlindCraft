@@ -18,6 +18,7 @@ namespace bc {
 Session::Session(Context& ctx) : ctx_(ctx), d_(ctx), menus_(ctx) {
   d_.numberOf = [this](Unit u) { return unitNumber(u); };
   loadKeyRemap();
+  reloadQuickKeyMap();
   loadCueSounds();
   rts_ = ctx_.config.getString("controls", "soundrts") != "classic";
   ctx_.keys.setRtsControls(rts_);
@@ -27,6 +28,7 @@ void Session::setRtsControls(bool on) {
   rts_ = on;
   zoom_ = false;
   target_ = nullptr;
+  quickLayer_ = QuickLayer::None;
   ctx_.keys.setRtsControls(on);
   ctx_.config.set("controls", on ? "soundrts" : "classic");
   ctx_.saveConfig();
@@ -98,6 +100,7 @@ void Session::onStart() {
 
 void Session::onEnd(bool isWinner) {
   silenceMovement();
+  quickLayer_ = QuickLayer::None;
   flushBatches();
   ctx_.say(isWinner ? "VICTORY" : "DEFEAT", {}, false);
 }
@@ -128,9 +131,9 @@ void Session::setMode(Mode m) {
 
 void Session::onKey(const KeyEvent& k) {
   switch (k.kind) {
-    case KeyEvent::Kind::PassthroughOn: ctx_.say("KEYS_TO_STARCRAFT"); return;
+    case KeyEvent::Kind::PassthroughOn: quickLayer_ = QuickLayer::None; ctx_.say("KEYS_TO_STARCRAFT"); return;
     case KeyEvent::Kind::PassthroughOff: ctx_.say("KEYS_TO_BLINDCRAFT"); return;
-    case KeyEvent::Kind::ChatStarted: ctx_.say("CHAT_OPEN"); return;
+    case KeyEvent::Kind::ChatStarted: quickLayer_ = QuickLayer::None; ctx_.say("CHAT_OPEN"); return;
     case KeyEvent::Kind::ChatEnded: ctx_.say("CHAT_CLOSED"); return;
     case KeyEvent::Kind::Key: break;
   }
@@ -146,6 +149,7 @@ void Session::onKey(const KeyEvent& k) {
   // F10 is StarCraft's game menu key; StarCraft's own menu doesn't read, so
   // BlindCraft's spoken one opens instead, over anything else.
   if (k.vk == VK_F10 && !k.repeat) {
+    quickLayer_ = QuickLayer::None;
     menus_.clear();
     openGameMenu();
     return;
@@ -160,10 +164,15 @@ void Session::onKey(const KeyEvent& k) {
     return;
   }
   if (k.vk == VK_PAUSE) {
+    quickLayer_ = QuickLayer::None;
     togglePause();
     return;
   }
   if (rts_) {
+    // Quick-command layers are evaluated on the raw physical key before the
+    // legacy rts_keys remap so personal keys.ini bindings are never distorted.
+    if (handleQuickKey(k)) return;
+    if (tryTriggerQuickLayer(k)) return;
     KeyEvent key = k;
     applyRemap(key);  // custom keys act as the default key of their action
     const bool ordersKey = key.vk == 'A' || key.vk == VK_RETURN || key.vk == VK_BACK;

@@ -2,6 +2,7 @@
 //   cmake -S . -B build-tests -DBLINDCRAFT_TESTS_ONLY=ON && cmake --build build-tests
 //   ctest --test-dir build-tests
 // SPDX-License-Identifier: MIT
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <cstdio>
@@ -22,6 +23,7 @@
 #include "core/StarKey.h"
 #include "core/Journal.h"
 #include "core/KeyCombo.h"
+#include "core/KeyMap.h"
 #include "core/MapOverview.h"
 #include "core/MoveSound.h"
 #include "core/Plural.h"
@@ -745,6 +747,416 @@ void testMoveSound() {
   CHECK(bc::humHz(Gait::Hover, false, 6) > bc::humHz(Gait::Hover, false, 2));
 }
 
+static void testKeyMap() {
+  CHECK_EQ(std::string(quickLayerContext(QuickLayer::Actions)), std::string("quick.actions"));
+  CHECK_EQ(std::string(quickLayerContext(QuickLayer::Produce)), std::string("quick.produce"));
+  CHECK_EQ(std::string(quickLayerContext(QuickLayer::Build)), std::string("quick.build"));
+  CHECK_EQ(std::string(quickLayerContext(QuickLayer::BuildAdvanced)), std::string("quick.build_advanced"));
+  CHECK_EQ(std::string(quickLayerContext(QuickLayer::None)), std::string(""));
+
+  CHECK(quickLayerFromTriggerId("layer.actions") == QuickLayer::Actions);
+  CHECK(quickLayerFromTriggerId("LAYER.PRODUCE") == QuickLayer::Produce);
+  CHECK(quickLayerFromTriggerId("layer.build") == QuickLayer::Build);
+  CHECK(quickLayerFromTriggerId("layer.build_advanced") == QuickLayer::BuildAdvanced);
+  CHECK(quickLayerFromTriggerId("unknown") == QuickLayer::None);
+
+  CHECK(KeyMap::isValidLangCode("en"));
+  CHECK(KeyMap::isValidLangCode("es_LA"));
+  CHECK(KeyMap::isValidLangCode("pt-BR"));
+  CHECK(!KeyMap::isValidLangCode(""));
+  CHECK(!KeyMap::isValidLangCode("../en"));
+  CHECK(!KeyMap::isValidLangCode("en/es"));
+  CHECK(!KeyMap::isValidLangCode("abcdefghijklmnopq"));
+
+  KeyMap km;
+  km.loadDefaults();
+
+  auto checkKey = [&](const char* ctx, const char* act, const char* expected) {
+    auto got = km.keyFor(ctx, act);
+    CHECK(got.has_value());
+    if (got) CHECK_EQ(got->name(), std::string(expected));
+  };
+  checkKey("quick.triggers", "layer.actions", "Alt+A");
+  checkKey("quick.triggers", "layer.produce", "Alt+N");
+  checkKey("quick.triggers", "layer.build", "Alt+B");
+  checkKey("quick.triggers", "layer.build_advanced", "Alt+V");
+
+  // Alt virtual-key extraction for KeyboardHook.
+  const auto alts = km.altVksInContext("quick.triggers");
+  CHECK(alts['A']);
+  CHECK(alts['N']);
+  CHECK(alts['B']);
+  CHECK(alts['V']);
+  CHECK(!alts['Z']);
+
+  // Multiple actions may share one key in a context (different races).
+  KeyCombo keyB;
+  CHECK(KeyCombo::parse("B", keyB));
+  const auto buildB = km.actionsFor("quick.build", keyB);
+  CHECK(std::find(buildB.begin(), buildB.end(), "build.terran_barracks") != buildB.end());
+  CHECK(std::find(buildB.begin(), buildB.end(), "build.protoss_shield_battery") != buildB.end());
+
+  // Rebinding one action moves it cleanly without removing sibling actions on old key.
+  km.parse("\xEF\xBB\xBF[quick.build]\r\nbuild.Terran_Barracks = Q\n"
+           "build.Protoss_Nexus = none\n"
+           "build.Terran_Bunker = NotARealKeyCombo\n");
+  checkKey("quick.build", "build.TERRAN_BARRACKS", "Q");
+  const auto buildBAfter = km.actionsFor("quick.build", keyB);
+  CHECK(std::find(buildBAfter.begin(), buildBAfter.end(), "build.terran_barracks") == buildBAfter.end());
+  CHECK(std::find(buildBAfter.begin(), buildBAfter.end(), "build.protoss_shield_battery") != buildBAfter.end());
+  CHECK(!km.keyFor("quick.build", "build.Protoss_Nexus").has_value());
+  // Malformed combo leaves existing binding intact.
+  checkKey("quick.build", "build.Terran_Bunker", "U");
+
+  // Test ensureUserKeysFile + 4-level cascade on a temporary directory.
+  namespace fs = std::filesystem;
+  const fs::path tmpDir = fs::temp_directory_path() / "blindcraft_keymap_test";
+  std::error_code ec;
+  fs::remove_all(tmpDir, ec);
+  fs::create_directories(tmpDir / "keymaps", ec);
+
+  const fs::path userKeys = tmpDir / "keys.ini";
+  CHECK(KeyMap::ensureUserKeysFile(userKeys.string()));
+  CHECK(fs::exists(userKeys));
+  {
+    std::ifstream in(userKeys);
+    std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    CHECK(content.find("WARNING") != std::string::npos);
+    CHECK(content.find("[quick.triggers]") != std::string::npos);
+  }
+  // Ensure existing user file is never overwritten.
+  {
+    std::ofstream out(userKeys, std::ios::binary | std::ios::trunc);
+    out << "[quick.triggers]\nlayer.actions = Alt+Q\n[quick.produce]\ntrain.Terran_Marine = X\n";
+  }
+  CHECK(KeyMap::ensureUserKeysFile(userKeys.string()));
+  {
+    std::ofstream out(tmpDir / "keymaps" / "en.keys");
+    out << "[quick.produce]\ntrain.Terran_Marine = M\ntrain.Terran_Firebat = F\n";
+  }
+  {
+    std::ofstream out(tmpDir / "keymaps" / "es_LA.keys");
+    out << "[quick.produce]\ntrain.Terran_Firebat = U\n";
+  }
+
+  KeyMap cascaded;
+  cascaded.loadCascade((tmpDir / "keymaps").string(), "es_LA", userKeys.string());
+  // User override beats language and English.
+  auto trigAct = cascaded.keyFor("quick.triggers", "layer.actions");
+  CHECK(trigAct && trigAct->name() == "Alt+Q");
+  auto marine = cascaded.keyFor("quick.produce", "train.Terran_Marine");
+  CHECK(marine && marine->name() == "X");
+  // Active language beats English.
+  auto firebat = cascaded.keyFor("quick.produce", "train.Terran_Firebat");
+  CHECK(firebat && firebat->name() == "U");
+  // Unmodified keys still come from defaults/English.
+  auto zealot = cascaded.keyFor("quick.produce", "train.Protoss_Zealot");
+  CHECK(zealot && zealot->name() == "Z");
+
+  fs::remove_all(tmpDir, ec);
+}
+
+#ifndef BLINDCRAFT_KEYMAPS_DIR
+#define BLINDCRAFT_KEYMAPS_DIR "keymaps"
+#endif
+
+static void testKeyMapFiles() {
+  namespace fs = std::filesystem;
+  // Every .lang file should have a matching .keys file in keymaps/.
+  std::vector<std::string> langs;
+  std::error_code ec;
+  for (const auto& entry : fs::directory_iterator(BLINDCRAFT_LANG_DIR, ec)) {
+    if (entry.path().extension() != ".lang") continue;
+    const std::string code = entry.path().stem().string();
+    langs.push_back(code);
+    const fs::path kmFile = fs::path(BLINDCRAFT_KEYMAPS_DIR) / (code + ".keys");
+    if (!fs::exists(kmFile)) {
+      std::printf("  missing keymap file: %s\n", kmFile.string().c_str());
+      CHECK(false);
+    }
+  }
+  CHECK(langs.size() >= 13);
+
+  // Groups of mutually simultaneous orders that must never share a key.
+  struct Group {
+    const char* context;
+    const char* name;
+    std::vector<const char*> actions;
+  };
+  const std::vector<Group> groups = {
+      {"quick.triggers", "triggers",
+       {"layer.actions", "layer.produce", "layer.build", "layer.build_advanced"}},
+      {"quick.build", "Terran basic build",
+       {"build.Terran_Command_Center", "build.Terran_Supply_Depot", "build.Terran_Refinery",
+        "build.Terran_Barracks", "build.Terran_Engineering_Bay", "build.Terran_Missile_Turret",
+        "build.Terran_Academy", "build.Terran_Bunker"}},
+      {"quick.build", "Zerg basic build",
+       {"build.Zerg_Hatchery", "build.Zerg_Creep_Colony", "build.Zerg_Extractor",
+        "build.Zerg_Spawning_Pool", "build.Zerg_Evolution_Chamber", "build.Zerg_Hydralisk_Den"}},
+      {"quick.build", "Protoss basic build",
+       {"build.Protoss_Nexus", "build.Protoss_Pylon", "build.Protoss_Assimilator",
+        "build.Protoss_Gateway", "build.Protoss_Forge", "build.Protoss_Photon_Cannon",
+        "build.Protoss_Cybernetics_Core", "build.Protoss_Shield_Battery"}},
+      {"quick.build_advanced", "Terran advanced build",
+       {"build.Terran_Factory", "build.Terran_Starport", "build.Terran_Science_Facility", "build.Terran_Armory"}},
+      {"quick.build_advanced", "Zerg advanced build",
+       {"build.Zerg_Spire", "build.Zerg_Queens_Nest", "build.Zerg_Nydus_Canal",
+        "build.Zerg_Ultralisk_Cavern", "build.Zerg_Defiler_Mound"}},
+      {"quick.build_advanced", "Protoss advanced build",
+       {"build.Protoss_Robotics_Facility", "build.Protoss_Stargate", "build.Protoss_Citadel_of_Adun",
+        "build.Protoss_Robotics_Support_Bay", "build.Protoss_Fleet_Beacon", "build.Protoss_Templar_Archives",
+        "build.Protoss_Observatory", "build.Protoss_Arbiter_Tribunal"}},
+      {"quick.produce", "Command Center",
+       {"train.Terran_SCV", "addon.Terran_Comsat_Station", "addon.Terran_Nuclear_Silo"}},
+      {"quick.produce", "Barracks",
+       {"train.Terran_Marine", "train.Terran_Firebat", "train.Terran_Medic", "train.Terran_Ghost"}},
+      {"quick.produce", "Factory",
+       {"train.Terran_Vulture", "train.Terran_Siege_Tank_Tank_Mode", "train.Terran_Goliath",
+        "addon.Terran_Machine_Shop"}},
+      {"quick.produce", "Starport",
+       {"train.Terran_Wraith", "train.Terran_Dropship", "train.Terran_Science_Vessel",
+        "train.Terran_Battlecruiser", "train.Terran_Valkyrie", "addon.Terran_Control_Tower"}},
+      {"quick.produce", "Science Facility",
+       {"addon.Terran_Covert_Ops", "addon.Terran_Physics_Lab", "research.EMP_Shockwave",
+        "research.Irradiate", "upgrade.Titan_Reactor"}},
+      {"quick.produce", "Academy",
+       {"upgrade.U_238_Shells", "research.Stim_Packs", "research.Restoration",
+        "research.Optical_Flare", "upgrade.Caduceus_Reactor"}},
+      {"quick.produce", "Engineering Bay",
+       {"upgrade.Terran_Infantry_Weapons", "upgrade.Terran_Infantry_Armor"}},
+      {"quick.produce", "Armory",
+       {"upgrade.Terran_Vehicle_Weapons", "upgrade.Terran_Vehicle_Plating",
+        "upgrade.Terran_Ship_Weapons", "upgrade.Terran_Ship_Plating"}},
+      {"quick.produce", "Machine Shop",
+       {"upgrade.Ion_Thrusters", "research.Spider_Mines", "research.Tank_Siege_Mode", "upgrade.Charon_Boosters"}},
+      {"quick.produce", "Covert Ops",
+       {"research.Lockdown", "research.Personnel_Cloaking", "upgrade.Ocular_Implants", "upgrade.Moebius_Reactor"}},
+      {"quick.produce", "Control Tower",
+       {"research.Cloaking_Field", "upgrade.Apollo_Reactor"}},
+      {"quick.produce", "Physics Lab",
+       {"research.Yamato_Gun", "upgrade.Colossus_Reactor"}},
+      {"quick.produce", "Hatchery/Lair/Hive",
+       {"train.Zerg_Drone", "train.Zerg_Zergling", "train.Zerg_Overlord", "train.Zerg_Hydralisk",
+        "train.Zerg_Mutalisk", "train.Zerg_Scourge", "train.Zerg_Queen", "train.Zerg_Ultralisk",
+        "train.Zerg_Defiler", "morph.Zerg_Lair", "morph.Zerg_Hive", "research.Burrowing",
+        "upgrade.Ventral_Sacs", "upgrade.Antennae", "upgrade.Pneumatized_Carapace"}},
+      {"quick.produce", "Creep Colony",
+       {"morph.Zerg_Sunken_Colony", "morph.Zerg_Spore_Colony"}},
+      {"quick.produce", "Spawning Pool",
+       {"upgrade.Metabolic_Boost", "upgrade.Adrenal_Glands"}},
+      {"quick.produce", "Evolution Chamber",
+       {"upgrade.Zerg_Melee_Attacks", "upgrade.Zerg_Missile_Attacks", "upgrade.Zerg_Carapace"}},
+      {"quick.produce", "Hydralisk Den",
+       {"upgrade.Muscular_Augments", "upgrade.Grooved_Spines", "research.Lurker_Aspect"}},
+      {"quick.produce", "Spire",
+       {"upgrade.Zerg_Flyer_Attacks", "upgrade.Zerg_Flyer_Carapace", "morph.Zerg_Greater_Spire"}},
+      {"quick.produce", "Queens Nest",
+       {"research.Spawn_Broodlings", "research.Ensnare", "upgrade.Gamete_Meiosis"}},
+      {"quick.produce", "Ultralisk Cavern",
+       {"upgrade.Anabolic_Synthesis", "upgrade.Chitinous_Plating"}},
+      {"quick.produce", "Defiler Mound",
+       {"research.Plague", "research.Consume", "upgrade.Metasynaptic_Node"}},
+      {"quick.produce", "Mutalisk morphs",
+       {"morph.Zerg_Guardian", "morph.Zerg_Devourer"}},
+      {"quick.produce", "Infested Command Center",
+       {"train.Zerg_Infested_Terran"}},
+      {"quick.produce", "Gateway",
+       {"train.Protoss_Zealot", "train.Protoss_Dragoon", "train.Protoss_High_Templar", "train.Protoss_Dark_Templar"}},
+      {"quick.produce", "Robotics Facility",
+       {"train.Protoss_Shuttle", "train.Protoss_Reaver", "train.Protoss_Observer"}},
+      {"quick.produce", "Stargate",
+       {"train.Protoss_Scout", "train.Protoss_Carrier", "train.Protoss_Arbiter", "train.Protoss_Corsair"}},
+      {"quick.produce", "Forge",
+       {"upgrade.Protoss_Ground_Weapons", "upgrade.Protoss_Ground_Armor", "upgrade.Protoss_Plasma_Shields"}},
+      {"quick.produce", "Cybernetics Core",
+       {"upgrade.Protoss_Air_Weapons", "upgrade.Protoss_Air_Armor", "upgrade.Singularity_Charge"}},
+      {"quick.produce", "Robotics Support Bay",
+       {"upgrade.Scarab_Damage", "upgrade.Reaver_Capacity", "upgrade.Gravitic_Drive"}},
+      {"quick.produce", "Observatory",
+       {"upgrade.Gravitic_Boosters", "upgrade.Sensor_Array"}},
+      {"quick.produce", "Fleet Beacon",
+       {"upgrade.Apial_Sensors", "upgrade.Gravitic_Thrusters", "upgrade.Carrier_Capacity",
+        "research.Disruption_Web", "upgrade.Argus_Jewel"}},
+      {"quick.produce", "Templar Archives",
+       {"research.Psionic_Storm", "research.Hallucination", "upgrade.Khaydarin_Amulet",
+        "research.Mind_Control", "research.Maelstrom", "upgrade.Argus_Talisman"}},
+      {"quick.produce", "Arbiter Tribunal",
+       {"research.Recall", "research.Stasis_Field", "upgrade.Khaydarin_Core"}},
+      {"quick.actions", "SCV actions",
+       {"act.move", "act.attack", "act.patrol", "act.hold", "act.stop", "act.smart",
+        "act.return_cargo", "act.repair", "act.get_in"}},
+      {"quick.actions", "Drone actions",
+       {"act.move", "act.attack", "act.patrol", "act.hold", "act.stop", "act.smart",
+        "act.return_cargo", "act.burrow", "act.get_in"}},
+      {"quick.actions", "Ghost actions",
+       {"act.move", "act.attack", "act.patrol", "act.hold", "act.stop", "act.smart",
+        "act.get_in", "act.cloak", "tech.Lockdown", "tech.Nuclear_Strike"}},
+      {"quick.actions", "Medic actions",
+       {"act.move", "act.attack", "act.patrol", "act.hold", "act.stop", "act.smart",
+        "act.get_in", "tech.Healing", "tech.Restoration", "tech.Optical_Flare"}},
+      {"quick.actions", "Science Vessel actions",
+       {"act.move", "act.attack", "act.patrol", "act.hold", "act.stop", "act.smart",
+        "tech.Defensive_Matrix", "tech.EMP_Shockwave", "tech.Irradiate"}},
+      {"quick.actions", "Queen actions",
+       {"act.move", "act.attack", "act.patrol", "act.hold", "act.stop", "act.smart",
+        "tech.Parasite", "tech.Spawn_Broodlings", "tech.Ensnare", "tech.Infestation"}},
+      {"quick.actions", "Defiler actions",
+       {"act.move", "act.attack", "act.patrol", "act.hold", "act.stop", "act.smart",
+        "act.get_in", "act.burrow", "tech.Dark_Swarm", "tech.Plague", "tech.Consume"}},
+      {"quick.actions", "High Templar actions",
+       {"act.move", "act.attack", "act.patrol", "act.hold", "act.stop", "act.smart",
+        "act.get_in", "tech.Psionic_Storm", "tech.Hallucination", "tech.Archon_Warp"}},
+      {"quick.actions", "Dark Archon actions",
+       {"act.move", "act.attack", "act.patrol", "act.hold", "act.stop", "act.smart",
+        "act.get_in", "tech.Feedback", "tech.Mind_Control", "tech.Maelstrom"}},
+      {"quick.actions", "Arbiter actions",
+       {"act.move", "act.attack", "act.patrol", "act.hold", "act.stop", "act.smart",
+        "tech.Recall", "tech.Stasis_Field"}},
+      {"quick.actions", "Corsair actions",
+       {"act.move", "act.attack", "act.patrol", "act.hold", "act.stop", "act.smart",
+        "tech.Disruption_Web"}},
+      {"quick.actions", "Transport actions",
+       {"act.move", "act.attack", "act.patrol", "act.hold", "act.stop", "act.smart",
+        "act.load_target", "act.load_here", "act.unload_all", "act.unload_there"}},
+      {"quick.actions", "Bunker actions",
+       {"act.stop", "act.smart", "act.load_target", "act.load_here", "act.unload_all", "act.cancel"}},
+      {"quick.actions", "Comsat actions",
+       {"act.stop", "act.smart", "act.cancel", "tech.Scanner_Sweep"}},
+  };
+
+  for (const std::string& lang : langs) {
+    KeyMap km;
+    km.loadCascade(BLINDCRAFT_KEYMAPS_DIR, lang, "");
+    for (const auto& g : groups) {
+      std::set<uint32_t> seen;
+      for (const char* act : g.actions) {
+        auto k = km.keyFor(g.context, act);
+        if (!k) {
+          std::printf("  %s [%s] %s missing key for %s\n", lang.c_str(), g.context, g.name, act);
+          CHECK(false);
+          continue;
+        }
+        if (!seen.insert(k->code()).second) {
+          std::printf("  %s [%s] %s collision on %s for %s\n", lang.c_str(), g.context, g.name,
+                      k->name().c_str(), act);
+          CHECK(false);
+        }
+      }
+    }
+  }
+}
+
+// Informative (non-failing) balance audit for lang/*.lang files.
+// Warns whenever any language file misses keys present in en.lang or differs
+// in entry count, listing missing keys so translators can spot gaps quickly.
+static void testLangBalance() {
+  namespace fs = std::filesystem;
+  bc::LangTable en;
+  if (!en.loadFile((fs::path(BLINDCRAFT_LANG_DIR) / "en.lang").string())) return;
+
+  std::vector<fs::path> files;
+  std::error_code ec;
+  for (const auto& entry : fs::directory_iterator(BLINDCRAFT_LANG_DIR, ec))
+    if (entry.path().extension() == ".lang" && entry.path().stem() != "en")
+      files.push_back(entry.path());
+  std::sort(files.begin(), files.end());
+
+  size_t balanced = 0;
+  for (const auto& path : files) {
+    bc::LangTable t;
+    if (!t.loadFile(path.string())) continue;
+    std::vector<std::string> missing;
+    std::vector<std::string> extra;
+    for (const auto& [k, v] : en.entries()) {
+      (void)v;
+      if (!t.has(k)) missing.push_back(k);
+    }
+    for (const auto& [k, v] : t.entries()) {
+      (void)v;
+      if (!en.has(k)) extra.push_back(k);
+    }
+    if (missing.empty() && extra.empty()) {
+      ++balanced;
+      continue;
+    }
+    const char* level = missing.empty() ? "INFO" : "WARN";
+    std::printf("%s [lang balance] %s: %zu entries (en.lang has %zu), missing %zu, extra %zu\n",
+                level, path.filename().string().c_str(), t.size(), en.size(), missing.size(), extra.size());
+    for (size_t i = 0; i < missing.size() && i < 10; ++i)
+      std::printf("  missing: %s\n", missing[i].c_str());
+    if (missing.size() > 10)
+      std::printf("  ... and %zu more missing keys\n", missing.size() - 10);
+  }
+  std::printf("INFO [lang balance] checked %zu language files against en.lang (%zu exact match)\n",
+              files.size(), balanced);
+}
+
+// Informative (non-failing) balance audit for keymaps/*.keys files.
+// Verifies en.keys matches built-in defaults and reports explicit coverage vs
+// inherited keys for every other language keymap without failing the test run.
+static void testKeyMapBalance() {
+  namespace fs = std::filesystem;
+  KeyMap defaults;
+  defaults.loadDefaults();
+  const auto defKeys = defaults.allActionKeys();
+
+  KeyMap en;
+  if (!en.loadFile((fs::path(BLINDCRAFT_KEYMAPS_DIR) / "en.keys").string())) return;
+  const auto enKeys = en.allActionKeys();
+
+  if (enKeys != defKeys) {
+    size_t missing = 0, extra = 0;
+    for (const auto& k : defKeys)
+      if (!enKeys.count(k)) ++missing;
+    for (const auto& k : enKeys)
+      if (!defKeys.count(k)) ++extra;
+    std::printf("WARN [keymap balance] en.keys: %zu entries (defaults have %zu), missing %zu, extra %zu\n",
+                enKeys.size(), defKeys.size(), missing, extra);
+  }
+
+  std::vector<fs::path> files;
+  std::error_code ec;
+  for (const auto& entry : fs::directory_iterator(BLINDCRAFT_KEYMAPS_DIR, ec))
+    if (entry.path().extension() == ".keys" && entry.path().stem() != "en")
+      files.push_back(entry.path());
+  std::sort(files.begin(), files.end());
+
+  size_t full = 0, inheriting = 0;
+  for (const auto& path : files) {
+    KeyMap km;
+    if (!km.loadFile(path.string())) continue;
+    const auto keys = km.allActionKeys();
+    if (keys.empty()) {
+      ++inheriting;
+      std::printf("INFO [keymap balance] %s: 0 explicit overrides (inherits all %zu keys from en.keys)\n",
+                  path.filename().string().c_str(), enKeys.size());
+      continue;
+    }
+    std::vector<std::pair<std::string, std::string>> missing;
+    std::vector<std::pair<std::string, std::string>> extra;
+    for (const auto& k : enKeys)
+      if (!keys.count(k)) missing.push_back(k);
+    for (const auto& k : keys)
+      if (!enKeys.count(k)) extra.push_back(k);
+    if (missing.empty() && extra.empty()) {
+      ++full;
+      continue;
+    }
+    std::printf("WARN [keymap balance] %s: %zu entries (en.keys has %zu), missing %zu, extra %zu\n",
+                path.filename().string().c_str(), keys.size(), enKeys.size(), missing.size(), extra.size());
+    for (size_t i = 0; i < missing.size() && i < 10; ++i)
+      std::printf("  missing: [%s] %s\n", missing[i].first.c_str(), missing[i].second.c_str());
+    if (missing.size() > 10)
+      std::printf("  ... and %zu more missing entries\n", missing.size() - 10);
+    for (size_t i = 0; i < extra.size() && i < 10; ++i)
+      std::printf("  extra: [%s] %s\n", extra[i].first.c_str(), extra[i].second.c_str());
+    if (extra.size() > 10)
+      std::printf("  ... and %zu more extra entries\n", extra.size() - 10);
+  }
+  std::printf("INFO [keymap balance] checked %zu keymap files against en.keys (%zu full parity, %zu pure inheritance)\n",
+              files.size(), full, inheriting);
+}
+
 int main() {
   testText();
   testLang();
@@ -764,10 +1176,14 @@ int main() {
   testMapOverview();
   testMainExits();
   testKeyCombo();
+  testKeyMap();
+  testKeyMapFiles();
   testPlural();
   testLangFiles();
   testJournal();
   testMoveSound();
+  testLangBalance();
+  testKeyMapBalance();
   std::printf("%d checks, %d failures\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;
 }
