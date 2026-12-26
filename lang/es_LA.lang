@@ -1298,3 +1298,13 @@ MOVE_SOUNDS=Pasos y motores de las unidades en movimiento
 MOVE_SOUNDS_OWN=Quien controlas: {0}
 MOVE_SOUNDS_ENEMY=Enemigos moviéndose en tu cuadro o junto a él: {0}
 MOVE_SOUNDS_VOLUME=Volumen: {0} por ciento; Intro para el siguiente nivel
+
+# ---- subcapas de atajos rápidos
+QUICK_LAYER_ACTIONS=Acciones
+QUICK_LAYER_PRODUCE=Entrenar
+QUICK_LAYER_BUILD=Construir
+QUICK_LAYER_BUILD_ADV=Construcción avanzada
+QUICK_NO_ORDERS=No hay órdenes de {0} disponibles para tu selección
+QUICK_NO_MATCH=Sin atajo para esa tecla
+QUICK_CANCELLED=Cancelado
+QUICK_HELP={0}: {1}

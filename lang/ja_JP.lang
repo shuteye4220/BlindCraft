@@ -1076,3 +1076,13 @@ upgrade.Zerg_Flyer_Attacks=飛行攻撃
 upgrade.Zerg_Flyer_Carapace=飛行ユニットの甲殻
 upgrade.Zerg_Melee_Attacks=近接攻撃
 upgrade.Zerg_Missile_Attacks=遠距離攻撃
+
+# ---- クイックコマンドのショートカット層
+QUICK_LAYER_ACTIONS=アクション
+QUICK_LAYER_PRODUCE=生産
+QUICK_LAYER_BUILD=建築
+QUICK_LAYER_BUILD_ADV=高度な建築
+QUICK_NO_ORDERS=選択中のユニットに使える{0}コマンドはありません
+QUICK_NO_MATCH=そのキーに割り当てられたショートカットはありません
+QUICK_CANCELLED=キャンセルしました
+QUICK_HELP={0}: {1}

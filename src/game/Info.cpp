@@ -123,6 +123,7 @@ void Session::cycleLanguage() {
   auto it = std::find(langs.begin(), langs.end(), ctx_.langCode);
   const size_t next = it == langs.end() ? 0 : (static_cast<size_t>(it - langs.begin()) + 1) % langs.size();
   if (ctx_.loadLanguage(langs[next])) {
+    reloadQuickKeyMap();
     ctx_.config.set("language", langs[next]);
     ctx_.saveConfig();
     const std::string& n = ctx_.tr.primary().name;

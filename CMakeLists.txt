@@ -25,6 +25,7 @@ add_library(blindcraft_core STATIC
   src/core/Crc32.cpp
   src/core/Journal.cpp
   src/core/KeyCombo.cpp
+  src/core/KeyMap.cpp
   src/core/MapOverview.cpp
   src/core/Plural.cpp
   src/core/StarKey.cpp
@@ -52,7 +53,8 @@ enable_testing()
 add_executable(test_core tests/test_core.cpp)
 target_link_libraries(test_core PRIVATE blindcraft_core)
 target_compile_definitions(test_core PRIVATE BLINDCRAFT_TEST_DATA="${CMAKE_SOURCE_DIR}/tests/data"
-                                            BLINDCRAFT_LANG_DIR="${CMAKE_SOURCE_DIR}/lang")
+                                            BLINDCRAFT_LANG_DIR="${CMAKE_SOURCE_DIR}/lang"
+                                            BLINDCRAFT_KEYMAPS_DIR="${CMAKE_SOURCE_DIR}/keymaps")
 add_test(NAME core COMMAND test_core)
 
 if(BLINDCRAFT_TESTS_ONLY)
@@ -151,6 +153,7 @@ add_executable(BlindCraft
   src/game/KeyBindings.cpp
   src/game/MapInfo.cpp
   src/game/Movement.cpp
+  src/game/QuickCommands.cpp
   src/game/RtsControls.cpp
   src/game/Tracking.cpp
   src/game/Transports.cpp
@@ -198,6 +201,7 @@ endif()
 # folder to drop into StarCraft.
 add_custom_command(TARGET BlindCraft POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/lang $<TARGET_FILE_DIR:BlindCraft>/lang
+  COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/keymaps $<TARGET_FILE_DIR:BlindCraft>/keymaps
   COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:BlindCraft>/bwapi-data
   COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/data/bwapi.ini
           $<TARGET_FILE_DIR:BlindCraft>/bwapi-data/bwapi.ini)

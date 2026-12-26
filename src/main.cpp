@@ -24,6 +24,7 @@
 #include <memory>
 #include <string>
 
+#include "core/KeyMap.h"
 #include "game/Context.h"
 #include "game/Session.h"
 #include "platform/KeyWindow.h"
@@ -149,6 +150,9 @@ int run(int argc, char** argv) {
   const std::string base = exeDir();
   ctx.configPath = joinPath(base, "blindcraft.ini");
   ctx.langDir = joinPath(base, "lang");
+  ctx.keymapsDir = joinPath(base, "keymaps");
+  ctx.userKeysPath = joinPath(base, "keys.ini");
+  KeyMap::ensureUserKeysFile(ctx.userKeysPath);
   ctx.config.load(ctx.configPath);
 
   if (!ctx.loadLanguage(ctx.config.getString("language", "en"))) ctx.loadLanguage("en");

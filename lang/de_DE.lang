@@ -1181,3 +1181,13 @@ upgrade.Zerg_Flyer_Attacks=Flugangriffe
 upgrade.Zerg_Flyer_Carapace=Panzerung der Flieger
 upgrade.Zerg_Melee_Attacks=Nahkampfangriffe
 upgrade.Zerg_Missile_Attacks=Fernkampfangriffe
+
+# ---- Schnellbefehl-Ebenen
+QUICK_LAYER_ACTIONS=Aktionen
+QUICK_LAYER_PRODUCE=Ausbilden
+QUICK_LAYER_BUILD=Bauen
+QUICK_LAYER_BUILD_ADV=Erweitertes Bauen
+QUICK_NO_ORDERS=Keine {0}-Befehle für deine Auswahl verfügbar
+QUICK_NO_MATCH=Kein Tastenkürzel für diese Taste
+QUICK_CANCELLED=Abgebrochen
+QUICK_HELP={0}: {1}

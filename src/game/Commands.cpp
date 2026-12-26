@@ -20,8 +20,45 @@ Position tileCentre(TilePosition t) { return Position(t.x * 32 + 16, t.y * 32 + 
 
 bool isZergMorphFrom(UnitType from, UnitType to) {
   // Lair/Hive, Greater Spire, Sunken/Spore, Lurker, Guardian/Devourer.
+  // Infested Command Centers train Infested Terrans rather than morphing.
   return to.whatBuilds().first == from && from.getRace() == Races::Zerg && !from.isWorker() &&
-         from != UnitTypes::Zerg_Larva;
+         from != UnitTypes::Zerg_Larva && from != UnitTypes::Zerg_Infested_Command_Center;
+}
+
+// Mirrors StarCraft: Brood War's split between Build (B) and Advanced Build (V)
+// so basic and advanced buildings can keep their official non-colliding hotkeys.
+bool isAdvancedBuilding(UnitType t) {
+  switch (t.getID()) {
+    // Terran advanced
+    case UnitTypes::Enum::Terran_Factory:
+    case UnitTypes::Enum::Terran_Starport:
+    case UnitTypes::Enum::Terran_Science_Facility:
+    case UnitTypes::Enum::Terran_Armory:
+    // Zerg advanced
+    case UnitTypes::Enum::Zerg_Spire:
+    case UnitTypes::Enum::Zerg_Queens_Nest:
+    case UnitTypes::Enum::Zerg_Nydus_Canal:
+    case UnitTypes::Enum::Zerg_Ultralisk_Cavern:
+    case UnitTypes::Enum::Zerg_Defiler_Mound:
+    // Protoss advanced
+    case UnitTypes::Enum::Protoss_Robotics_Facility:
+    case UnitTypes::Enum::Protoss_Stargate:
+    case UnitTypes::Enum::Protoss_Citadel_of_Adun:
+    case UnitTypes::Enum::Protoss_Robotics_Support_Bay:
+    case UnitTypes::Enum::Protoss_Fleet_Beacon:
+    case UnitTypes::Enum::Protoss_Templar_Archives:
+    case UnitTypes::Enum::Protoss_Observatory:
+    case UnitTypes::Enum::Protoss_Arbiter_Tribunal:
+      return true;
+    default:
+      return false;
+  }
+}
+
+// Unit abilities that act immediately without requiring a target tile or unit.
+bool isImmediateTech(TechType tech) {
+  return tech == TechTypes::Stim_Packs || tech == TechTypes::Archon_Warp ||
+         tech == TechTypes::Dark_Archon_Meld;
 }
 
 }  // namespace
@@ -215,17 +252,24 @@ Menu Session::actionMenu(const std::vector<Unit>& units) {
                               if (n == 0) return;  // dropOff said why
                               voiceYes();
                               ctx_.say("UNLOADING", {arg(n)});
-                            }});
+                            },
+                            false, "act.unload_from", QuickLayer::Actions, true});
   }
   const bool mobile = any([](Unit u) { return !u->getType().isBuilding() || u->isLifted(); });
   if (mobile) {
-    orders.items.push_back({ctx_.t("ACTION_MOVE"), [this] { command('M', false); }});
-    orders.items.push_back({ctx_.t("ACTION_ATTACK"), [this] { command('A', false); }});
-    orders.items.push_back({ctx_.t("ACTION_PATROL"), [this] { command('P', false); }});
-    orders.items.push_back({ctx_.t("ACTION_HOLD"), [this] { command('D', false); }});
+    orders.items.push_back({ctx_.t("ACTION_MOVE"), [this] { command('M', false); }, false,
+                            "act.move", QuickLayer::Actions, false});
+    orders.items.push_back({ctx_.t("ACTION_ATTACK"), [this] { command('A', false); }, false,
+                            "act.attack", QuickLayer::Actions, false});
+    orders.items.push_back({ctx_.t("ACTION_PATROL"), [this] { command('P', false); }, false,
+                            "act.patrol", QuickLayer::Actions, false});
+    orders.items.push_back({ctx_.t("ACTION_HOLD"), [this] { command('D', false); }, false,
+                            "act.hold", QuickLayer::Actions, true});
   }
-  orders.items.push_back({ctx_.t("ACTION_STOP"), [this] { command('S', false); }});
-  orders.items.push_back({ctx_.t("ACTION_SMART"), [this] { command('G', false); }});
+  orders.items.push_back({ctx_.t("ACTION_STOP"), [this] { command('S', false); }, false,
+                          "act.stop", QuickLayer::Actions, true});
+  orders.items.push_back({ctx_.t("ACTION_SMART"), [this] { command('G', false); }, false,
+                          "act.smart", QuickLayer::Actions, false});
   if (any([](Unit u) { return u->getType().isWorker(); })) {
     orders.items.push_back({ctx_.t("ACTION_BUILD"), [this] { openBuildMenu(); }});
     orders.items.push_back({ctx_.t("ACTION_RETURN_CARGO"), [this, units] {
@@ -233,24 +277,24 @@ Menu Session::actionMenu(const std::vector<Unit>& units) {
       for (Unit u : units)
         if (u->exists() && u->canReturnCargo() && u->returnCargo()) ++n;
       reportResult(n > 0, ctx_.t("ORDER_RETURN", {arg(n)}));
-    }});
+    }, false, "act.return_cargo", QuickLayer::Actions, true});
   }
-  auto addAll = [&](const char* key, auto can, auto act, const char* okKey) {
+  auto addAll = [&](const char* key, const char* orderId, bool immediate, auto can, auto act, const char* okKey) {
     if (!any(can)) return;
     orders.items.push_back({ctx_.t(key), [this, units, can, act, okKey] {
       int n = 0;
       for (Unit u : units)
         if (u->exists() && can(u) && act(u)) ++n;
       reportResult(n > 0, ctx_.t(okKey, {arg(n)}));
-    }});
+    }, false, orderId, QuickLayer::Actions, immediate});
   };
-  addAll("ACTION_SIEGE", [](Unit u) { return u->canSiege(); }, [](Unit u) { return u->siege(); }, "ORDER_DONE");
-  addAll("ACTION_UNSIEGE", [](Unit u) { return u->canUnsiege(); }, [](Unit u) { return u->unsiege(); }, "ORDER_DONE");
-  addAll("ACTION_BURROW", [](Unit u) { return u->canBurrow(); }, [](Unit u) { return u->burrow(); }, "ORDER_DONE");
-  addAll("ACTION_UNBURROW", [](Unit u) { return u->canUnburrow(); }, [](Unit u) { return u->unburrow(); }, "ORDER_DONE");
-  addAll("ACTION_CLOAK", [](Unit u) { return u->canCloak(); }, [](Unit u) { return u->cloak(); }, "ORDER_DONE");
-  addAll("ACTION_DECLOAK", [](Unit u) { return u->canDecloak(); }, [](Unit u) { return u->decloak(); }, "ORDER_DONE");
-  addAll("ACTION_UNLOAD_ALL", [](Unit u) { return u->canUnloadAll(); }, [](Unit u) { return u->unloadAll(); }, "ORDER_DONE");
+  addAll("ACTION_SIEGE", "act.siege", true, [](Unit u) { return u->canSiege(); }, [](Unit u) { return u->siege(); }, "ORDER_DONE");
+  addAll("ACTION_UNSIEGE", "act.unsiege", true, [](Unit u) { return u->canUnsiege(); }, [](Unit u) { return u->unsiege(); }, "ORDER_DONE");
+  addAll("ACTION_BURROW", "act.burrow", true, [](Unit u) { return u->canBurrow(); }, [](Unit u) { return u->burrow(); }, "ORDER_DONE");
+  addAll("ACTION_UNBURROW", "act.unburrow", true, [](Unit u) { return u->canUnburrow(); }, [](Unit u) { return u->unburrow(); }, "ORDER_DONE");
+  addAll("ACTION_CLOAK", "act.cloak", true, [](Unit u) { return u->canCloak(); }, [](Unit u) { return u->cloak(); }, "ORDER_DONE");
+  addAll("ACTION_DECLOAK", "act.decloak", true, [](Unit u) { return u->canDecloak(); }, [](Unit u) { return u->decloak(); }, "ORDER_DONE");
+  addAll("ACTION_UNLOAD_ALL", "act.unload_all", true, [](Unit u) { return u->canUnloadAll(); }, [](Unit u) { return u->unloadAll(); }, "ORDER_DONE");
   // ---- SCVs repair machines and Terran buildings (yours or an ally's)
   if (any([](Unit u) { return u->getType() == UnitTypes::Terran_SCV; })) {
     orders.items.push_back({ctx_.t("ACTION_REPAIR"), [this, units] {
@@ -276,7 +320,7 @@ Menu Session::actionMenu(const std::vector<Unit>& units) {
       }
       ctx_.audio.error();
       ctx_.say("NOTHING_TO_REPAIR");
-    }});
+    }, false, "act.repair", QuickLayer::Actions, false});
   }
   // ---- loading, like SoundRTS's load and unload orders
   const bool transports = any([](Unit u) { return u->getType().spaceProvided() > 0 && u->isCompleted(); });
@@ -287,7 +331,7 @@ Menu Session::actionMenu(const std::vector<Unit>& units) {
     orders.items.push_back({ctx_.t("ACTION_LOAD_TARGET") + ", " + ctx_.t("NEEDS_VENTRAL_SACS"), [this] {
       ctx_.audio.error();
       ctx_.say("OVERLORD_NEEDS_SACS");
-    }});
+    }, false, "act.load_target", QuickLayer::Actions, false});
   } else if (transports) {
     // Just the Tab target: one unit of yours, chosen with Tab.
     orders.items.push_back({ctx_.t("ACTION_LOAD_TARGET"), [this, units] {
@@ -303,7 +347,7 @@ Menu Session::actionMenu(const std::vector<Unit>& units) {
         }
       ctx_.audio.error();
       ctx_.say("CANT_LOAD_TARGET", {unitName(target_)});
-    }});
+    }, false, "act.load_target", QuickLayer::Actions, false});
     // Everyone of yours on the square (zoomed in: on the tile).
     orders.items.push_back({ctx_.t("ACTION_LOAD_HERE"), [this, units] {
       std::vector<Unit> wanted = rts_ && !zoom_ ? squareUnits(squareX_, squareY_) : d_.unitsOnTile(cursor_);
@@ -320,7 +364,7 @@ Menu Session::actionMenu(const std::vector<Unit>& units) {
         }
       }
       reportResult(n > 0, ctx_.t("LOADING", {arg(n)}));
-    }});
+    }, false, "act.load_here", QuickLayer::Actions, false});
     // Flying transports: go to the square (or target) and let everyone out there.
     if (any([](Unit u) { return u->getType().spaceProvided() > 0 && u->getType().isFlyer(); })) {
       orders.items.push_back({ctx_.t("ACTION_UNLOAD_THERE"), [this, units] {
@@ -349,7 +393,7 @@ Menu Session::actionMenu(const std::vector<Unit>& units) {
                                         Positions::Invalid, false);  // unloadAll is flying it there
         }
         reportResult(n > 0, ctx_.t("UNLOADING_THERE", {d_.where(TilePosition(at))}));
-      }});
+      }, false, "act.unload_there", QuickLayer::Actions, false});
     }
   }
   const bool passengers = any([](Unit u) {
@@ -375,21 +419,21 @@ Menu Session::actionMenu(const std::vector<Unit>& units) {
         ctx_.audio.error();
         ctx_.say("NO_TRANSPORT_ROOM");
       }
-    }});
+    }, false, "act.get_in", QuickLayer::Actions, false});
   }
-  addAll("ACTION_LIFT", [](Unit u) { return u->canLift(); }, [](Unit u) { return u->lift(); }, "ORDER_DONE");
+  addAll("ACTION_LIFT", "act.lift", true, [](Unit u) { return u->canLift(); }, [](Unit u) { return u->lift(); }, "ORDER_DONE");
   {
     const TilePosition c = cursor_;
-    addAll("ACTION_LAND", [](Unit u) { return u->canLand(); },
+    addAll("ACTION_LAND", "act.land", false, [](Unit u) { return u->canLand(); },
            [c](Unit u) {
              const UnitType t = u->getType();
              return u->land(TilePosition(c.x - t.tileWidth() / 2, c.y - t.tileHeight() / 2));
            },
            "ORDER_DONE");
-    addAll("ACTION_RALLY", [](Unit u) { return u->canSetRallyPosition(); },
+    addAll("ACTION_RALLY", "act.rally", false, [](Unit u) { return u->canSetRallyPosition(); },
            [c](Unit u) { return u->setRallyPoint(tileCentre(c)); }, "ORDER_RALLY");
   }
-  addAll("ACTION_CANCEL",
+  addAll("ACTION_CANCEL", "act.cancel", true,
          [](Unit u) {
            return u->canCancelTrain() || u->canCancelConstruction() || u->canCancelResearch() ||
                   u->canCancelUpgrade() || u->canCancelMorph() || u->canCancelAddon();
@@ -436,7 +480,7 @@ Menu Session::actionMenu(const std::vector<Unit>& units) {
             }
           ctx_.audio.error();
           ctx_.sayText(d_.lastError());
-        }});
+        }, false, "addon." + t.getName(), QuickLayer::Produce, true});
       } else if (isZergMorphFrom(pt, t) || (t.isBuilding() && direct && pt.isBuilding())) {
         page.items.push_back({ctx_.t("MORPH_ITEM", {label}), [this, units, t, pt] {
           int n = 0;
@@ -446,9 +490,10 @@ Menu Session::actionMenu(const std::vector<Unit>& units) {
               if (t.isBuilding()) break;  // one Lair, not three
             }
           reportResult(n > 0, ctx_.t("MORPH_STARTED", {d_.counted(t, n)}));
-        }});
+        }, false, "morph." + t.getName(), QuickLayer::Produce, true});
       } else {
-        page.items.push_back({label, [this, t] { train(t); }, true});
+        page.items.push_back({label, [this, t] { train(t); }, true,
+                              "train." + t.getName(), QuickLayer::Produce, true});
         if (helperOn("produce")) {
           bool already = false;
           for (Unit u : units) {
@@ -465,7 +510,8 @@ Menu Session::actionMenu(const std::vector<Unit>& units) {
         continue;
       std::string label = ctx_.t("RESEARCH_ITEM", {d_.name(tech), d_.cost(tech.mineralPrice(), tech.gasPrice(), 0)});
       if (me->isResearching(tech)) label += ", " + ctx_.t("IN_PROGRESS");
-      page.items.push_back({label, [this, tech] { research(tech); }});
+      page.items.push_back({label, [this, tech] { research(tech); }, false,
+                            "research." + tech.getName(), QuickLayer::Produce, true});
     }
     for (UpgradeType up : UpgradeTypes::allUpgradeTypes()) {
       if (up.whatUpgrades() != pt || !me) continue;
@@ -474,7 +520,8 @@ Menu Session::actionMenu(const std::vector<Unit>& units) {
       std::string label = ctx_.t("UPGRADE_ITEM", {d_.name(up), arg(level + 1), arg(me->getMaxUpgradeLevel(up)),
                                                   d_.cost(up.mineralPrice(level + 1), up.gasPrice(level + 1), 0)});
       if (me->isUpgrading(up)) label += ", " + ctx_.t("IN_PROGRESS");
-      page.items.push_back({label, [this, up] { upgrade(up); }});
+      page.items.push_back({label, [this, up] { upgrade(up); }, false,
+                            "upgrade." + up.getName(), QuickLayer::Produce, true});
     }
     menu.pages.push_back(std::move(page));
   }
@@ -496,7 +543,8 @@ Menu Session::actionMenu(const std::vector<Unit>& units) {
       std::string label = d_.name(tech);
       if (tech.energyCost() > 0) label += ", " + ctx_.t("ENERGY_COST", {arg(tech.energyCost())});
       if (!usable) label += ", " + ctx_.t("UNAVAILABLE");
-      spells.items.push_back({label, [this, tech] { useTech(tech); }});
+      spells.items.push_back({label, [this, tech] { useTech(tech); }, false,
+                              "tech." + tech.getName(), QuickLayer::Actions, isImmediateTech(tech)});
     }
   }
   menu.pages.push_back(std::move(spells));
@@ -750,7 +798,7 @@ MenuPage Session::buildPage() {
         return;
       }
       placeBuilding(w, t);
-    }});
+    }, false, "build." + t.getName(), isAdvancedBuilding(t) ? QuickLayer::BuildAdvanced : QuickLayer::Build, false});
   }
   return page;
 }

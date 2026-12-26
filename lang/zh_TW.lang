@@ -1076,3 +1076,13 @@ upgrade.Zerg_Flyer_Attacks=飛行攻擊
 upgrade.Zerg_Flyer_Carapace=飛行甲殼
 upgrade.Zerg_Melee_Attacks=近戰攻擊
 upgrade.Zerg_Missile_Attacks=遠端攻擊
+
+# ---- 快捷指令層
+QUICK_LAYER_ACTIONS=操作
+QUICK_LAYER_PRODUCE=訓練
+QUICK_LAYER_BUILD=建造
+QUICK_LAYER_BUILD_ADV=進階建造
+QUICK_NO_ORDERS=目前選取的單位沒有可用的{0}指令
+QUICK_NO_MATCH=該按鍵沒有對應的快捷鍵
+QUICK_CANCELLED=已取消
+QUICK_HELP={0}：{1}

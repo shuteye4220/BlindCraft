@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "../core/EventBatcher.h"
+#include "../core/KeyMap.h"
 #include "Context.h"
 #include "Describe.h"
 #include "Menu.h"
@@ -345,10 +346,20 @@ class Session {
   std::string typeCycleKey_;
   size_t typeCycleIndex_ = 0;
   std::vector<MenuItem> currentOrders();
+  void setOrderFocus(const MenuItem& item);
+  void announceSelectedOrder(const MenuItem& item);
   void cycleOrder(int dir);
   void runOrder(bool queue, bool previous);
   void sayGameTime();
   void sayHealth();
+
+  // ---- quick-command shortcut layers (QuickCommands.cpp)
+  void reloadQuickKeyMap();
+  bool tryTriggerQuickLayer(const KeyEvent& k);
+  bool handleQuickKey(const KeyEvent& k);
+  void speakQuickLayerHelp(QuickLayer layer);
+  KeyMap quickKeys_;
+  QuickLayer quickLayer_ = QuickLayer::None;
 
   // ---- events & alerts (Events.cpp)
   void tick();  // about once a second

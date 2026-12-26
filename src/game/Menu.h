@@ -11,6 +11,8 @@
 #include <string>
 #include <vector>
 
+#include "../core/KeyMap.h"
+
 namespace bc {
 
 struct Context;
@@ -20,6 +22,11 @@ struct MenuItem {
   std::string label;
   std::function<void()> run;  // empty for an informational line
   bool keepOpen = false;
+  // Language-independent metadata used by quick-command shortcut layers.
+  // Defaults preserve aggregate initialization for regular UI menus.
+  std::string orderId;
+  QuickLayer layer = QuickLayer::None;
+  bool immediate = false;  // true: run at once instead of waiting for Enter
 };
 
 struct MenuPage {

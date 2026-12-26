@@ -1181,3 +1181,13 @@ upgrade.Zerg_Flyer_Attacks=Attaques aériennes
 upgrade.Zerg_Flyer_Carapace=Carapace aérienne
 upgrade.Zerg_Melee_Attacks=Attaques de mêlée
 upgrade.Zerg_Missile_Attacks=Attaques à distance
+
+# ---- couches de raccourcis rapides
+QUICK_LAYER_ACTIONS=Actions
+QUICK_LAYER_PRODUCE=Produire
+QUICK_LAYER_BUILD=Construire
+QUICK_LAYER_BUILD_ADV=Construction avancée
+QUICK_NO_ORDERS=Aucun ordre de {0} disponible pour votre sélection
+QUICK_NO_MATCH=Aucun raccourci pour cette touche
+QUICK_CANCELLED=Annulé
+QUICK_HELP={0} : {1}

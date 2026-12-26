@@ -3,7 +3,9 @@ build-*/
 out/
 package/
 .vs/
+.tasks/
 .vscode/
 *.user
 blindcraft.ini
+keys.ini
 lang/missing_*.txt

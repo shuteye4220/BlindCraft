@@ -1287,3 +1287,13 @@ upgrade.Zerg_Flyer_Attacks=Атаки летунов
 upgrade.Zerg_Flyer_Carapace=Панцирь летунов
 upgrade.Zerg_Melee_Attacks=Атаки ближнего боя
 upgrade.Zerg_Missile_Attacks=Дальние атаки
+
+# ---- слои быстрых команд
+QUICK_LAYER_ACTIONS=Действия
+QUICK_LAYER_PRODUCE=Обучение
+QUICK_LAYER_BUILD=Строительство
+QUICK_LAYER_BUILD_ADV=Особое строительство
+QUICK_NO_ORDERS=Для выбранных войск нет команд из категории «{0}»
+QUICK_NO_MATCH=Для этой клавиши нет быстрого действия
+QUICK_CANCELLED=Отменено
+QUICK_HELP={0}: {1}

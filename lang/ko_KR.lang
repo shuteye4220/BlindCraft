@@ -1076,3 +1076,13 @@ upgrade.Zerg_Flyer_Attacks=비행 공격
 upgrade.Zerg_Flyer_Carapace=비행 갑피
 upgrade.Zerg_Melee_Attacks=근접 공격
 upgrade.Zerg_Missile_Attacks=원거리 공격
+
+# ---- 빠른 명령 단축키 레이어
+QUICK_LAYER_ACTIONS=명령
+QUICK_LAYER_PRODUCE=생산
+QUICK_LAYER_BUILD=건설
+QUICK_LAYER_BUILD_ADV=고급 건설
+QUICK_NO_ORDERS=선택한 대상에 사용할 수 있는 {0} 명령이 없습니다
+QUICK_NO_MATCH=해당 키에 지정된 단축키가 없습니다
+QUICK_CANCELLED=취소됨
+QUICK_HELP={0}: {1}

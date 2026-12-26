@@ -1287,3 +1287,13 @@ upgrade.Zerg_Flyer_Attacks=Ataki latających
 upgrade.Zerg_Flyer_Carapace=Pancerz latających
 upgrade.Zerg_Melee_Attacks=Ataki wręcz
 upgrade.Zerg_Missile_Attacks=Ataki dystansowe
+
+# ---- warstwy szybkich skrótów
+QUICK_LAYER_ACTIONS=Akcje
+QUICK_LAYER_PRODUCE=Szkolenie
+QUICK_LAYER_BUILD=Budowa
+QUICK_LAYER_BUILD_ADV=Zaawansowana budowa
+QUICK_NO_ORDERS=Brak dostępnych rozkazów ({0}) dla zaznaczenia
+QUICK_NO_MATCH=Brak skrótu dla tego klawisza
+QUICK_CANCELLED=Anulowano
+QUICK_HELP={0}: {1}
