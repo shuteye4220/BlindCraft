@@ -2,7 +2,10 @@
 #include <cstdio>
 
 #include "core/KeyCombo.h"
+#include "core/NativeKeyPolicy.h"
+#include "platform/Dialogs.h"
 #include "platform/KeyboardHook.h"
+#include "platform/NativeInput.h"
 
 namespace bc {
 struct KeyboardHookTest {
@@ -16,9 +19,13 @@ struct KeyboardHookTest {
     return hook.route(down ? WM_KEYDOWN : WM_KEYUP, event, focused, ctrl, shift,
                       nowMs ? nowMs : GetTickCount64());
   }
-  static void setScreenAt(KeyboardHook& hook, StarCraftKeys keys, uint64_t nowMs) {
-    hook.starCraftKeysMs_.store(nowMs);
-    if (hook.starCraftKeys_.exchange(keys) != keys) hook.invalidateKeyRepeats();
+  static void setPolicyAt(KeyboardHook& hook, NativeKeyPolicy policy, uint64_t nowMs) {
+    hook.nativePolicyMs_.store(nowMs);
+    const uint16_t bits = policy.pack();
+    if (hook.nativePolicyBits_.exchange(bits) != bits) {
+      hook.invalidateKeyRepeats();
+      hook.invalidateScreenEvents();
+    }
   }
 };
 }  // namespace bc
@@ -58,11 +65,11 @@ int main() {
   CHECK(!hook.poll(event));
   CHECK(KeyboardHookTest::key(hook, vkey::Return, false));
 
-  hook.setStarCraftKeys(StarCraftKeys::Buttons);
+  hook.setNativeKeyPolicy(NativeKeyPolicy::buttons());
   CHECK(!KeyboardHookTest::key(hook, 'M', true, true));
   CHECK(!KeyboardHookTest::key(hook, 'M', false));
   CHECK(!hook.poll(event));
-  hook.setStarCraftKeys(StarCraftKeys::None);
+  hook.setNativeKeyPolicy(NativeKeyPolicy::none());
   hook.setCapturingKey(true);
   CHECK(!KeyboardHookTest::key(hook, vkey::Tab, true, true));
   CHECK(!KeyboardHookTest::key(hook, vkey::Tab, false));
@@ -98,7 +105,7 @@ int main() {
 
   // ---- Story 010: Native dialog during a match (F11 passthrough + Ctrl+Shift+F2 vs F2) ----
   const uint64_t tDialog = 50000;
-  KeyboardHookTest::setScreenAt(hook, StarCraftKeys::Buttons, tDialog);
+  KeyboardHookTest::setPolicyAt(hook, NativeKeyPolicy::buttons(), tDialog);
   // Ctrl+Shift+F2 dispatches once (non-repeatable) for bug report, not plain F2.
   CHECK(KeyboardHookTest::key(hook, vkey::F2, true, false, true, true, true, false, tDialog + 10));
   CHECK(hook.poll(event) && event.kind == KeyEvent::Kind::Key && event.vk == vkey::F2 && event.ctrl && event.shift &&
@@ -131,7 +138,7 @@ int main() {
   CHECK(KeyboardHookTest::key(hook, vkey::Down, true, false, false, false, true, false, tDialog + 140));
   CHECK(hook.poll(event) && event.kind == KeyEvent::Kind::Key && event.vk == vkey::Down);
   CHECK(KeyboardHookTest::key(hook, vkey::Down, false, false, false, false, true, false, tDialog + 150));
-  KeyboardHookTest::setScreenAt(hook, StarCraftKeys::None, tDialog + 160);
+  KeyboardHookTest::setPolicyAt(hook, NativeKeyPolicy::none(), tDialog + 160);
 
   // ---- Story 010: Sound RTS F7 pending chat -> confirm -> open -> close ----
   const uint64_t tChat = 100000;
@@ -248,6 +255,277 @@ int main() {
   CHECK(hook.chatState() == KeyboardHook::ChatState::Closed);
   CHECK(hook.poll(event) && event.kind == KeyEvent::Kind::ChatEnded);
   CHECK(!KeyboardHookTest::key(hook, vkey::Escape, false, false, false, false, true, false, tChat + 4030));
+
+  // ---- Story 011 & 019: NativeInput F10 posting and guaranteed LBUTTONUP on abort ----
+  const HWND receiver =
+      CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 640, 480, HWND_MESSAGE, nullptr, nullptr, nullptr);
+  CHECK(receiver != nullptr);
+  if (receiver) {
+    KeyboardHook menu;
+    menu.setInGame(true);
+    menu.setGameWindow(receiver);
+    CHECK(!NativeInput::openNativeGameMenu(menu.gameWindow(), menu.inGame()));  // background target rejected
+    MSG msg{};
+    CHECK(!PeekMessageW(&msg, receiver, WM_KEYFIRST, WM_KEYLAST, PM_REMOVE));
+    CHECK(NativeInput::postNativeGameMenu(receiver));
+    const UINT scan = MapVirtualKeyW(vkey::F10, MAPVK_VK_TO_VSC);
+    CHECK(PeekMessageW(&msg, receiver, WM_KEYFIRST, WM_KEYLAST, PM_REMOVE) &&
+          msg.message == WM_KEYDOWN && msg.wParam == vkey::F10 && msg.lParam == MAKELPARAM(1, scan));
+    CHECK(PeekMessageW(&msg, receiver, WM_KEYFIRST, WM_KEYLAST, PM_REMOVE) &&
+          msg.message == WM_KEYUP && msg.wParam == vkey::F10 && msg.lParam == MAKELPARAM(1, scan | 0xC000));
+    CHECK(!PeekMessageW(&msg, receiver, WM_KEYFIRST, WM_KEYLAST, PM_REMOVE));
+    CHECK(!menu.poll(event));
+
+    // Story 019 (2.3): An unlocked click aborted at step 3 must still pair
+    // WM_LBUTTONDOWN with an off-control WM_LBUTTONUP (-1, -1), and scoped
+    // abortClick(owner) must not touch clicks belonging to a different owner.
+    NativeInput input;
+    CHECK(input.click({120, 80}));
+    CHECK(input.busy() && input.hasOwner(NativeInput::ClickOwner::General));
+    input.abortClick(NativeInput::ClickOwner::Edit);  // wrong owner: ignored
+    CHECK(input.busy());
+    input.work(100, receiver, false, false);  // step 1: WM_MOUSEMOVE
+    input.work(100 + NativeInput::kClickStepMs, receiver, false, false);  // step 2: WM_LBUTTONDOWN
+    CHECK(PeekMessageW(&msg, receiver, WM_MOUSEFIRST, WM_MOUSELAST, PM_REMOVE) && msg.message == WM_MOUSEMOVE);
+    CHECK(PeekMessageW(&msg, receiver, WM_MOUSEFIRST, WM_MOUSELAST, PM_REMOVE) && msg.message == WM_LBUTTONDOWN);
+    input.abortClick();  // step 3 aborted: must post pairing WM_LBUTTONUP at (-1, -1)
+    CHECK(!input.busy());
+    CHECK(PeekMessageW(&msg, receiver, WM_MOUSEFIRST, WM_MOUSELAST, PM_REMOVE) &&
+          msg.message == WM_LBUTTONUP && msg.lParam == MAKELPARAM(-1, -1));
+    CHECK(!PeekMessageW(&msg, receiver, WM_MOUSEFIRST, WM_MOUSELAST, PM_REMOVE));
+    DestroyWindow(receiver);
+  }
+
+  // ---- Story 014: Edit-specific activation bit is distinct from Combo/Dialog flags ----
+  DialogControl edit;
+  edit.type = DialogControl::Type::Edit;
+  edit.flags = 0x8;
+  CHECK(!edit.editActive());
+  edit.flags |= 0x40000000;
+  CHECK(edit.editActive());
+  DialogControl other = edit;
+  other.type = DialogControl::Type::Combo;
+  CHECK(!other.editActive());
+
+  // ---- Native dialog routing must stay identical on either side of match start ----
+  for (const bool inGame : {false, true}) {
+    KeyboardHook menu;
+    menu.setInGame(inGame);
+    const uint64_t t = 200000;
+    const auto tap = [&](uint16_t vk, bool consumed, bool queued, bool alt = false, bool ctrl = false,
+                         bool shift = false, uint64_t offset = 10, bool focused = true) {
+      CHECK(KeyboardHookTest::key(menu, vk, true, alt, ctrl, shift, focused, false, t + offset) == consumed);
+      CHECK(KeyboardHookTest::key(menu, vk, false, alt, ctrl, shift, focused, false, t + offset) == consumed);
+      if (queued) CHECK(menu.poll(event) && event.kind == KeyEvent::Kind::Key && event.vk == vk &&
+                        event.alt == alt && event.ctrl == ctrl && event.shift == shift && !event.repeat);
+      CHECK(!menu.poll(event));
+    };
+
+    const NativeKeyPolicy policies[] = {
+        NativeKeyPolicy::buttons(),
+        NativeKeyPolicy::typing(),
+        NativeKeyPolicy::arrowsAndActivate(),
+        NativeKeyPolicy::arrowsAndCancelEscape(),
+    };
+    for (const NativeKeyPolicy policy : policies) {
+      KeyboardHookTest::setPolicyAt(menu, policy, t);
+      const bool combo = policy.horizontalArrows;
+      const bool popup = policy.escape == NativeKeyPolicy::EscapeAction::ForwardOnce;
+      const bool navigation = policy.verticalArrows;
+      for (const auto vk : {vkey::Up, vkey::Down, vkey::Home, vkey::End, vkey::Return, vkey::Space})
+        tap(vk, navigation, navigation);
+      for (const auto vk : {vkey::Left, vkey::Right}) tap(vk, combo, combo);
+      for (const auto vk : {vkey::Tab, vkey::F1, vkey::F2}) tap(vk, true, true);
+      tap(vkey::Tab, true, true, false, false, true);
+      tap(vkey::Tab, false, false, false, true, true);
+      tap(vkey::F1, false, false, false, false, true);
+      tap(vkey::F2, inGame, inGame, false, true, true);
+      tap(vkey::Left, false, false, false, true);
+      tap(vkey::Return, false, false, false, false, true);
+      tap(vkey::Escape, popup, popup);
+      tap(vkey::Escape, false, false, false, true);
+      tap(vkey::Escape, false, false, false, false, true);
+      tap(vkey::Escape, false, false, true);
+      tap(vkey::Tab, false, false, true);
+      tap(vkey::F4, false, false, true);
+      tap(vkey::F9, !inGame, !inGame);
+      tap(vkey::Down, false, false, false, false, false, 10, false);
+    }
+
+    // Cancellation must not repeat or leak an Escape to the parent after
+    // switching from arrowsAndCancelEscape to arrowsAndActivate while held.
+    CHECK(KeyboardHookTest::key(menu, vkey::Escape, true, false, false, false, true, false, t + 10));
+    CHECK(menu.poll(event) && event.vk == vkey::Escape && !event.repeat);
+    CHECK(KeyboardHookTest::key(menu, vkey::Escape, true, false, false, false, true, false, t + 20));
+    CHECK(!menu.poll(event));
+    KeyboardHookTest::setPolicyAt(menu, NativeKeyPolicy::arrowsAndActivate(), t);
+    CHECK(KeyboardHookTest::key(menu, vkey::Escape, true, false, false, false, true, false, t + 30));
+    CHECK(KeyboardHookTest::key(menu, vkey::Escape, false, false, false, false, true, false, t + 40));
+    CHECK(!menu.poll(event));
+    tap(vkey::Escape, false, false);
+
+    KeyboardHookTest::setPolicyAt(menu, NativeKeyPolicy::arrowsAndBlockEscape(), t);
+    tap(vkey::Escape, true, false);
+    tap(vkey::Escape, false, false, false, true);
+    tap(vkey::Tab, true, true);
+    tap(vkey::Tab, true, true, false, false, true);
+
+    KeyboardHookTest::setPolicyAt(menu, NativeKeyPolicy::focusBlocked(), t);
+    for (const auto vk : {vkey::Up, vkey::Left, vkey::Return, vkey::Space, vkey::Backspace}) tap(vk, true, false);
+    tap('A', true, false, false, false, true);
+    tap(vkey::Tab, true, true, false, false, true);
+    tap(vkey::F1, true, true);
+    tap(vkey::F2, inGame, inGame, false, true, true);
+    tap(vkey::Escape, false, false);
+    tap(vkey::F9, !inGame, !inGame);
+    tap(vkey::F10, false, false);
+    tap(vkey::F4, false, false, true);
+
+    KeyboardHookTest::setPolicyAt(menu, edit.editActive() ? NativeKeyPolicy::typing() : NativeKeyPolicy::focusBlocked(),
+                                  t);
+    tap('A', false, false);
+    tap(vkey::Backspace, false, false);
+    tap(vkey::Return, false, false);
+    tap(vkey::Tab, true, true, false, false, true);
+
+    // Tab away from an edit without confirmed focus into a native list:
+    // list navigation must be delivered to StarCraft, not queued or blocked.
+    KeyboardHookTest::setPolicyAt(menu, NativeKeyPolicy::typing(), t);
+    for (const auto vk : {vkey::Up, vkey::Down, vkey::Home, vkey::End, vkey::PageUp, vkey::PageDown})
+      tap(vk, false, false);
+    tap(vkey::Tab, true, true);
+    tap(vkey::Tab, true, true, false, false, true);
+
+    KeyboardHookTest::setPolicyAt(menu, NativeKeyPolicy::arrowsAndCancelEscape(), t);
+    tap(vkey::Down, true, true, false, false, false, 699);
+    // Once expired, menu bindings yield to StarCraft outside a match and
+    // the ordinary BlindCraft gameplay routing resumes during a match.
+    tap('P', false, false, false, false, false, 699);
+    tap('P', inGame, inGame, false, false, false, 700);
+    tap(vkey::Escape, inGame, inGame, false, false, false, 700);
+
+    KeyboardHookTest::setPolicyAt(menu, NativeKeyPolicy::arrowsAndCancelEscape(), t);
+    if (inGame) {
+      for (const auto kind : {KeyEvent::Kind::PassthroughOn, KeyEvent::Kind::PassthroughOff}) {
+        CHECK(KeyboardHookTest::key(menu, vkey::F11, true, false, false, false, true, false, t + 10));
+        CHECK(menu.poll(event) && event.kind == kind);
+        CHECK(KeyboardHookTest::key(menu, vkey::F11, false, false, false, false, true, false, t + 20));
+        const bool captured = kind == KeyEvent::Kind::PassthroughOff;
+        tap(vkey::Left, captured, captured);
+        tap(vkey::Escape, captured, captured);
+      }
+      CHECK(KeyboardHookTest::key(menu, vkey::F11, true, false, false, false, true, false, t + 30));
+      CHECK(menu.poll(event) && event.kind == KeyEvent::Kind::PassthroughOn);
+      CHECK(KeyboardHookTest::key(menu, vkey::F11, false, false, false, false, true, false, t + 31));
+      menu.setInGame(false);
+      CHECK(!menu.passthrough());
+      KeyboardHookTest::setPolicyAt(menu, NativeKeyPolicy::buttons(), t);
+      tap(vkey::Tab, true, true);
+      tap(vkey::Down, true, true);
+      tap(vkey::F11, false, false);
+    } else {
+      tap(vkey::F11, false, false);
+    }
+    CHECK(!menu.passthrough());
+  }
+
+  // ---- Story 009: Interleave routing with game thread on both sides of commitNativeAction ----
+  for (const auto vk : {vkey::Escape, vkey::Tab}) {
+    KeyboardHook menu;
+    const auto openPolicy = NativeKeyPolicy::arrowsAndCancelEscape();
+    const auto closePolicy = NativeKeyPolicy::arrowsAndBlockEscape();
+    KeyboardHookTest::setPolicyAt(menu, openPolicy, GetTickCount64());
+    CHECK(!menu.poll(event));
+    std::atomic<bool> consumed{false};
+    std::thread keyboard([&] { consumed = KeyboardHookTest::key(menu, vk); });
+    keyboard.join();
+    CHECK(consumed);
+    int posts = 0;
+    const auto post = [&] { ++posts; return true; };
+    CHECK(!menu.commitNativeAction(openPolicy, closePolicy, post) && posts == 0);
+    CHECK(menu.poll(event) && event.vk == vk);
+    CHECK(KeyboardHookTest::key(menu, vk, false));
+    CHECK(!menu.commitNativeAction(openPolicy, closePolicy, [] { return false; }));
+    CHECK(menu.commitNativeAction(openPolicy, closePolicy, post) && posts == 1);
+    std::thread afterRelease([&] { consumed = KeyboardHookTest::key(menu, vk); });
+    afterRelease.join();
+    CHECK(consumed);
+    if (vk == vkey::Tab) CHECK(menu.poll(event) && event.vk == vkey::Tab);
+    CHECK(!menu.poll(event));
+    CHECK(KeyboardHookTest::key(menu, vk, false));
+  }
+
+  // ---- Story 009: F11 and match exit race ----
+  for (int i = 0; i < 32; ++i) {
+    KeyboardHook menu;
+    menu.setInGame(true);
+    std::promise<void> start;
+    auto ready = start.get_future();
+    std::thread keyboard([&] {
+      ready.wait();
+      KeyboardHookTest::key(menu, vkey::F11);
+      KeyboardHookTest::key(menu, vkey::F11, false);
+    });
+    start.set_value();
+    menu.setInGame(false);
+    keyboard.join();
+    CHECK(!menu.passthrough());
+    while (menu.poll(event)) {}
+    KeyboardHookTest::setPolicyAt(menu, NativeKeyPolicy::buttons(), GetTickCount64());
+    CHECK(KeyboardHookTest::key(menu, vkey::Tab));
+    CHECK(menu.poll(event) && event.vk == vkey::Tab);
+    menu.setInGame(true);
+    CHECK(!menu.passthrough());
+  }
+
+  // ---- Stories 016 & 017: Menu-only scoped screen events never leak into gameplay ----
+  {
+    KeyboardHook menu;
+    constexpr uint64_t t = 1000;
+    const auto tap = [&](uint16_t vk, bool consumed, bool shift = false, bool ctrl = false, bool focus = true) {
+      CHECK(KeyboardHookTest::key(menu, vk, true, false, ctrl, shift, focus, false, t + 10) == consumed);
+      CHECK(KeyboardHookTest::key(menu, vk, false, false, ctrl, shift, focus, false, t + 11) == consumed);
+    };
+    KeyboardHookTest::setPolicyAt(menu, NativeKeyPolicy::scopedVerticalMenuOnly(), t);
+    for (const auto vk : {vkey::Up, vkey::Down}) {
+      tap(vk, true);
+      CHECK(menu.poll(event) && event.kind == KeyEvent::Kind::Key && event.screenScoped && event.vk == vk);
+    }
+    tap(vkey::PageUp, false);
+    tap(vkey::Up, false, true);
+    tap(vkey::Up, false, false, true);
+    tap(vkey::Up, false, false, false, false);
+    CHECK(!menu.poll(event));
+    tap(vkey::Tab, true);
+    tap(vkey::Return, false);
+    tap(vkey::Space, false);
+    CHECK(menu.poll(event) && event.kind == KeyEvent::Kind::Key && !event.screenScoped && event.vk == vkey::Tab);
+    CHECK(!menu.poll(event));
+    tap(vkey::Up, true);
+    KeyboardHookTest::setPolicyAt(menu, NativeKeyPolicy::scopedPageNavMenuOnly(), t);
+    CHECK(!menu.poll(event));  // stale scoped Up discarded on policy change
+    for (const auto vk : {vkey::PageUp, vkey::PageDown}) {
+      tap(vk, true);
+      CHECK(menu.poll(event) && event.kind == KeyEvent::Kind::Key && event.screenScoped && event.vk == vk);
+    }
+    for (const auto vk : {vkey::Left, vkey::Up, vkey::Return, vkey::Backspace, vkey::Space}) tap(vk, false);
+    tap('A', false);
+    tap(vkey::PageUp, true);
+    tap(vkey::Shift, false);
+    tap(vkey::Tab, true, true);
+    CHECK(menu.poll(event) && event.kind == KeyEvent::Kind::Key && event.screenScoped && event.vk == vkey::PageUp);
+    CHECK(menu.poll(event) && event.kind == KeyEvent::Kind::Key && !event.screenScoped && event.shift);
+    CHECK(KeyboardHookTest::key(menu, vkey::PageDown, true, false, false, false, true, false, t + 10));
+    CHECK(KeyboardHookTest::key(menu, vkey::PageDown, true, false, false, false, true, false, t + 11));
+    CHECK(menu.poll(event) && event.kind == KeyEvent::Kind::Key && event.screenScoped && !event.repeat);
+    CHECK(menu.poll(event) && event.kind == KeyEvent::Kind::Key && event.screenScoped && event.repeat);
+    CHECK(KeyboardHookTest::key(menu, vkey::PageDown, false));
+    tap(vkey::PageUp, true);
+    menu.setInGame(true);
+    CHECK(!menu.poll(event));  // stale scoped PageUp discarded when entering match
+    tap(vkey::PageUp, true);
+    CHECK(menu.poll(event) && event.kind == KeyEvent::Kind::Key && !event.screenScoped);
+  }
 
   return failures != 0;
 }

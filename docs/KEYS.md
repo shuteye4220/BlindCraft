@@ -38,6 +38,10 @@ keys; the rest, such as Escape and StarCraft's hotkeys, go to StarCraft.
 In a list with several entries and in a text box StarCraft itself has the
 arrows, Home, End and Enter; Tab goes on to the next control.
 
+In a multiplayer game lobby, use Up / Down on **Chat history** to read older /
+newer lines. In the chat text box, Page Up / Page Down read those same lines
+without changing your draft. F1 explains the keys for the focused control.
+
 ## Sound RTS controls
 
 The map is a grid of **squares**, 8 by 8 tiles (`square_size` in

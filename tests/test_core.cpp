@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <set>
 #include <string>
@@ -22,6 +23,7 @@
 #include "core/Config.h"
 #include "core/Direction.h"
 #include "core/EventBatcher.h"
+#include "core/GameSetupRules.h"
 #include "core/Crc32.h"
 #include "core/StarKey.h"
 #include "core/Journal.h"
@@ -29,6 +31,13 @@
 #include "core/KeyMap.h"
 #include "core/KeyPress.h"
 #include "core/MapOverview.h"
+#include "core/MenuCombo.h"
+#include "core/MenuCursor.h"
+#include "core/AutoMenuRecovery.h"
+#include "core/MenuFocusAttempt.h"
+#include "core/MenuHistory.h"
+#include "core/MenuLayout.h"
+#include "core/NativeKeyPolicy.h"
 #include "core/MoveSound.h"
 #include "core/Plural.h"
 #include "core/UnitSounds.h"
@@ -734,6 +743,40 @@ void testLangFiles() {
     }
   }
   CHECK(files >= 12);
+}
+
+static void testGameSetupScreenTranslations() {
+  const std::filesystem::path dir(BLINDCRAFT_LANG_DIR);
+  const char* locales[] = {"en", "de_DE", "es_ES", "es_LA", "fr_FR", "it_IT", "ja_JP", "ko_KR",
+                           "pl_PL", "pt_BR", "ru_RU", "zh_CN", "zh_TW"};
+  const char* required[] = {
+      "screen.Create", "screen.CreateMulti", "SCREEN_COMBO", "SCREEN_HELP_COMBO", "SCREEN_COMBO_FAILED",
+      "SCREEN_HELP_FOCUS_PENDING", "SCREEN_FOCUS_UNAVAILABLE", "SCREEN_FIELD_GAME_TYPE",
+      "SCREEN_FIELD_GAME_TYPE_EXTRA", "SCREEN_FIELD_PLAYER_SLOT", "SCREEN_FIELD_OWN_RACE",
+      "SCREEN_FIELD_PLAYER_RACE", "SETUP_DESC_CUSTOM_UMS", "SETUP_DESC_HOST_TYPE",
+      "SETUP_TYPE_NORMALIZED", "SETUP_EXTRA_NORMALIZED", "SETUP_AUTO_MENU_STALLED", "GM_STARCRAFT_MENU",
+      "SCREEN_LOBBY_HISTORY", "SCREEN_HELP_LOBBY_HISTORY", "SCREEN_HELP_LOBBY_EDIT"};
+  bc::LangTable en;
+  CHECK(en.loadFile((dir / "en.lang").string()));
+  for (std::string_view locale : locales) {
+    bc::LangTable lang;
+    CHECK(lang.loadFile((dir / (std::string(locale) + ".lang")).string()));
+    const auto require = [&](const std::string& key) {
+      const auto* text = lang.find(key);
+      if (text && !text->empty()) return;
+      std::printf("  %.*s missing or empty game setup screen key %s\n", static_cast<int>(locale.size()),
+                  locale.data(), key.c_str());
+      CHECK(false);
+    };
+    // testLangFiles checks placeholder parity for all entries that exist.
+    for (const auto* key : required) require(key);
+    if (locale == "es_ES" || locale == "es_LA") {
+      for (const auto& entry : en.entries()) {
+        const auto& key = entry.first;
+        if (key.compare(0, 7, "SCREEN_") == 0 || key.compare(0, 7, "screen.") == 0) require(key);
+      }
+    }
+  }
 }
 
 void testJournal() {
@@ -1896,10 +1939,333 @@ void testPendingChatOpener() {
   CHECK(!opener.active());
 }
 
+static void testGameSetupRules() {
+  using namespace GameSetupRules;
+  const auto custom = allowedTypes(Mode::Custom);
+  const auto host = allowedTypes(Mode::Host);
+  CHECK((custom == std::vector<std::string_view>{"MELEE", "FREE_FOR_ALL", "USE_MAP_SETTINGS"}));
+  CHECK((host == std::vector<std::string_view>{"MELEE", "FREE_FOR_ALL", "ONE_ON_ONE", "USE_MAP_SETTINGS",
+                                               "TOP_VS_BOTTOM", "TEAM_MELEE"}));
+  for (const auto type : host) {
+    const auto lan = normalize(Mode::Host, type, "");
+    CHECK(lan.gameType == type && lan.gameTypeExtra.empty() && !lan.typeCorrected && !lan.extraCorrected);
+    const auto solo = normalize(Mode::Custom, type, "legacy");
+    const bool valid = std::find(custom.begin(), custom.end(), type) != custom.end();
+    CHECK(solo.gameType == (valid ? type : "MELEE") && solo.typeCorrected == !valid);
+    CHECK(solo.gameTypeExtra.empty() && solo.extraCorrected);
+  }
+  for (const auto mode : {Mode::Custom, Mode::Host}) {
+    for (const auto* type : {"", "melee", "UNKNOWN"}) {
+      const auto fallback = normalize(mode, type, "2", "2");
+      CHECK(fallback.gameType == "MELEE" && fallback.typeCorrected);
+      CHECK(fallback.gameTypeExtra.empty() && fallback.extraCorrected);
+    }
+    const auto empty = normalize(mode, "", "");
+    CHECK(empty.typeCorrected && !empty.extraCorrected);
+  }
+  const auto staleSplit = normalize(Mode::Host, "TOP_VS_BOTTOM", "1 vs 1");
+  CHECK(!staleSplit.typeCorrected && staleSplit.extraCorrected && staleSplit.gameTypeExtra.empty());
+  const auto otherMap = normalize(Mode::Host, "TOP_VS_BOTTOM", "1 vs 1", "2 vs 2");
+  CHECK(otherMap.extraCorrected && otherMap.gameTypeExtra.empty());
+  const auto split = normalize(Mode::Host, "TOP_VS_BOTTOM", "2 vs 2", "2 vs 2");
+  CHECK(!split.typeCorrected && !split.extraCorrected && split.gameTypeExtra == "2 vs 2");
+  const auto teams = normalize(Mode::Host, "TEAM_MELEE", "3", "3");
+  CHECK(!teams.extraCorrected && teams.gameTypeExtra == "3");
+  CHECK(normalize(Mode::Host, "TEAM_MELEE", "3").gameTypeExtra.empty());
+  CHECK(normalize(Mode::Host, "MELEE", "3", "3").gameTypeExtra.empty());
+  CHECK(normalize(Mode::Custom, "MELEE", "3", "3").gameTypeExtra.empty());
+}
+
+static void testMenuLayout() {
+  const auto usable = [](size_t i) { return i != 1 && i != 3; };
+  const int forwardTwice[] = {1, 1}, mixed[] = {1, -1}, backwardsTwice[] = {-1, -1};
+  CHECK(bc::moveCursor(5, 0, forwardTwice, usable).index == 4);
+  CHECK(bc::moveCursor(5, 0, mixed, usable).index == 0);
+  CHECK(bc::moveCursor(5, 0, backwardsTwice, usable).index == 2);
+  const auto wrapped = bc::moveCursor(5, 2, forwardTwice, usable);
+  CHECK(wrapped.index == 0 && wrapped.wrapped);
+  using namespace MenuLayout;
+  // Unified StarCraft 1.16.1 native screen schema helpers.
+  CHECK(campaignButton(0) == 0 && campaignButton(7) == 0);
+  CHECK(campaignButton(1) == 7 && campaignButton(3) == 6 && campaignButton(6) == 8);
+  CHECK(campaignOf(bc::Screen::Campaign, 7) == 1 && campaignOf(bc::Screen::Campaign, 8) == 2 &&
+        campaignOf(bc::Screen::Campaign, 6) == 3);
+  CHECK(campaignOf(bc::Screen::ExpansionCampaign, 6) == 4 && campaignOf(bc::Screen::ExpansionCampaign, 7) == 5 &&
+        campaignOf(bc::Screen::ExpansionCampaign, 8) == 6);
+  CHECK(campaignOf(bc::Screen::Campaign, 10) == 0);
+  CHECK(isBriefingScreen(bc::Screen::BriefingTerran) && isBriefingScreen(bc::Screen::BriefingZerg) &&
+        isBriefingScreen(bc::Screen::BriefingProtoss) && !isBriefingScreen(bc::Screen::Create));
+  CHECK(isCreateScreen(bc::Screen::Create, "") && isCreateScreen(bc::Screen::CreateMulti, "") &&
+        isCreateScreen(bc::Screen::Unknown, kCreateDialog) && isCreateScreen(bc::Screen::Unknown, kCreateMultiDialog) &&
+        !isCreateScreen(bc::Screen::Lobby, kLobby));
+  CHECK(isLobbyScreen(bc::Screen::Lobby, kLobby) && !isLobbyScreen(bc::Screen::Create, kLobby));
+  CHECK(isInMatchHudDialog("StatData") && isInMatchHudDialog("Minimap") && isInMatchHudDialog("TextBox") &&
+        !isInMatchHudDialog("MainMenu") && !isInMatchHudDialog("Create"));
+  const auto mid = rectCenter({100, 40, 300, 90});
+  CHECK(mid && mid->x == 200 && mid->y == 65);
+  CHECK(!rectCenter({300, 40, 100, 90}));
+  Rows rows{{100, 40, 300, 90}, 0, 10, 5, 12};
+  const auto first = rowCenter(rows, 0);
+  CHECK(first && first->x == 200 && first->y == 45);
+  const auto last = rowCenter(rows, 4);
+  CHECK(last && last->x == 200 && last->y == 85);
+  CHECK(!rowCenter(rows, -1));
+  CHECK(!rowCenter(rows, 5));
+
+  rows.firstShown = 9;
+  CHECK(!rowCenter(rows, 8));
+  const auto scrolled = rowCenter(rows, 11);
+  CHECK(scrolled && scrolled->x == 200 && scrolled->y == 65);
+  CHECK(!rowCenter(rows, 12));  // within the viewport but past the entries
+  CHECK(!rowCenter({{100, 40, 300, 61}, 0, 10, 5, 12}, 2));  // row exceeds the list's height
+  CHECK(!rowCenter({{100, 40, 300, 90}, -1, 10, 5, 12}, 0));
+  CHECK(!rowCenter({{100, 40, 300, 90}, 0, 0, 5, 12}, 0));
+  CHECK(!rowCenter({{100, 40, 300, 90}, 0, 10, 0, 12}, 0));
+  CHECK(!rowCenter({{300, 40, 100, 90}, 0, 10, 5, 12}, 0));
+  CHECK(!rowCenter({{640, 0, 650, 10}, 0, 10, 1, 1}, 0));
+  CHECK(!rowCenter({{0, -10, 10, 0}, 0, 10, 1, 1}, 0));
+  CHECK(!rowCenter({{0, 480, 10, 481}, 0, 1, 1, 1}, 0));
+  const auto edge = rowCenter({{639, 479, 640, 480}, 0, 1, 1, 1}, 0);
+  CHECK(edge && edge->x == 639 && edge->y == 479);
+  const int max = std::numeric_limits<int>::max();
+  CHECK(!rowCenter({{0, 0, 640, 480}, 0, max, max, max}, max - 1));
+
+  const Rect control{100, 100, 180, 120};
+  const std::vector<StaticLabel> labels = {{{35, 101, 80, 118}, "Farther left"},
+                                           {{20, 76, 98, 98}, "Wrong column"},
+                                           {{100, 55, 180, 68}, "Farther above"},
+                                           {{60, 100, 94, 120}, "Nearest left"},
+                                           {{103, 84, 170, 92}, "Above"},
+                                           {{90, 99, 99, 120}, " \t"}};
+  const auto game = labelFor(DialogKind::CreateGame, 17, control, labels);
+  CHECK(game && game->key == "SCREEN_FIELD_GAME_TYPE" && game->player == 0 && game->text.empty());
+  const auto extra = labelFor(DialogKind::CreateGame, 18, control, {});
+  CHECK(extra && extra->key == "SCREEN_FIELD_GAME_TYPE_EXTRA");
+  const auto ownRace = labelFor(DialogKind::CreateGame, 28, control, {});
+  CHECK(ownRace && ownRace->key == "SCREEN_FIELD_OWN_RACE" && ownRace->player == 0);
+  for (int player = 2; player <= 8; ++player) {
+    const auto slot = labelFor(DialogKind::CreateGame, 19 + player, control, {});
+    CHECK(slot && slot->key == "SCREEN_FIELD_PLAYER_SLOT" && slot->player == player);
+    const auto race = labelFor(DialogKind::CreateGame, 27 + player, control, {});
+    CHECK(race && race->key == "SCREEN_FIELD_PLAYER_RACE" && race->player == player);
+  }
+  CHECK(!labelFor(DialogKind::CreateGame, 20, control, {}));
+  CHECK(!labelFor(DialogKind::CreateGame, 36, control, {}));
+  const auto nearest = labelFor(DialogKind::Other, 17, control, labels);
+  CHECK(nearest && nearest->text == "Nearest left" && nearest->key.empty());
+  // Returned text is usable even after the native dialog snapshot is gone.
+  const auto above = labelFor(DialogKind::Other, 1, control, {{{103, 84, 170, 92}, std::string("Above")}});
+  CHECK(above && above->text == "Above");
+  CHECK(!labelFor(DialogKind::Other, 17, control, {{{0, 100, 10, 120}, "Too far"}}));
+  CHECK(!labelFor(DialogKind::Other, 17, control, {{{101, 121, 180, 129}, "Below"}}));
+  CHECK(!labelFor(DialogKind::Other, 17, control, {{{-10, 101, 99, 120}, "Off screen"}}));
+  CHECK(!labelFor(DialogKind::Other, 17, {100, 100, 100, 120}, labels));
+}
+
+static void testMenuCombo() {
+  using Action = MenuCombo::Action;
+  using namespace MenuLayout;
+  const auto down = rowCenter({comboEntries({100, 100, 200, 160}, 20, false), 0, 20, 2, 2}, 0);
+  const auto up = rowCenter({comboEntries({100, 100, 200, 160}, 20, true), 0, 20, 2, 2}, 1);
+  CHECK(down && down->y == 130);
+  CHECK(up && up->y == 130);
+  CHECK(!rowCenter({comboEntries({100, 100, 200, 120}, 20, false), 0, 20, 1, 2}, 0));
+  const auto scrollUp = comboScrollPoint({100, 100, 200, 160}, 20, false, true);
+  const auto scrollDown = comboScrollPoint({100, 100, 200, 160}, 20, true, false);
+  CHECK(scrollUp && scrollUp->y == 119);
+  CHECK(scrollDown && scrollDown->y == 160);
+  CHECK(!comboScrollPoint({100, 0, 200, 60}, 20, true, true));
+  CHECK(!comboScrollPoint({100, 420, 200, 480}, 20, false, false));
+
+  const MenuCombo::Popup visible{0, 4, 4, 0, true};
+  MenuCombo direct(2, 0, 100);
+  CHECK(direct.observe(120, 0, {}) == Action::Wait);  // parent still present, no popup yet
+  CHECK(direct.observe(190, {}, visible) == Action::Move);
+  CHECK(direct.observe(200, {}, visible) == Action::Wait);  // not highlighted yet
+  CHECK(direct.observe(220, {}, MenuCombo::Popup{0, 4, 4, 2, true}) == Action::Release);
+  CHECK(!direct.closing());
+  direct.released();
+  CHECK(direct.closing());
+  direct.cancel();  // too late: the release is already in StarCraft's queue
+  CHECK(direct.destination() == 2);
+  CHECK(direct.observe(230, {}, visible) == Action::Wait);  // don't release twice
+  CHECK(direct.observe(250, {}, {}) == Action::Wait);  // short gap before parent is seen
+  CHECK(direct.observe(260, 0, {}) == Action::Wait);  // lobby closed before applying the change
+  CHECK(direct.observe(270, -1, {}) == Action::Wait);  // no committed value for a frame
+  CHECK(direct.observe(280, 2, {}) == Action::Done);
+
+  MenuCombo scrolling(4, 0, 100);
+  CHECK(scrolling.observe(190, {}, MenuCombo::Popup{0, 2, 6, 0, false}) == Action::ScrollDown);
+  CHECK(scrolling.observe(210, {}, MenuCombo::Popup{0, 2, 6, 1, false}) == Action::Wait);
+  CHECK(scrolling.observe(250, {}, MenuCombo::Popup{2, 2, 6, 3, false}) == Action::ScrollDown);
+  CHECK(scrolling.observe(300, {}, MenuCombo::Popup{4, 2, 6, 5, false}) == Action::Wait);  // unsafe geometry
+  CHECK(scrolling.observe(320, {}, MenuCombo::Popup{4, 2, 6, 5, true}) == Action::Move);
+  CHECK(scrolling.observe(350, {}, MenuCombo::Popup{4, 2, 6, 4, true}) == Action::Release);
+  scrolling.released();
+  CHECK(scrolling.observe(400, 3, {}) == Action::Wait);
+  CHECK(scrolling.observe(1600, 3, {}) == Action::Failed);  // game never applied the requested row
+
+  MenuCombo backwards(0, 4, 100);
+  CHECK(backwards.observe(190, {}, MenuCombo::Popup{3, 2, 6, 4, false}) == Action::ScrollUp);
+  CHECK(backwards.observe(210, {}, MenuCombo::Popup{0, 2, 6, 1, true}) == Action::Move);
+  backwards.cancel();  // a pointer move toward the target may already be queued
+  CHECK(backwards.destination() == 4);
+  CHECK(backwards.observe(250, {}, MenuCombo::Popup{0, 2, 6, 0, false}) == Action::ScrollDown);
+  CHECK(backwards.observe(300, {}, MenuCombo::Popup{3, 2, 6, 3, true}) == Action::Move);
+  CHECK(backwards.observe(350, {}, MenuCombo::Popup{3, 2, 6, 4, true}) == Action::Release);
+  backwards.released();
+  CHECK(backwards.observe(400, 4, {}) == Action::Cancelled);
+
+  MenuCombo queuedCancel(2, 0, 100);
+  CHECK(queuedCancel.observe(190, {}, visible) == Action::Move);
+  CHECK(queuedCancel.observe(220, {}, MenuCombo::Popup{0, 4, 4, 2, true}) == Action::Release);
+  queuedCancel.cancel();  // release planned, but Escape/Tab arrived before posting it
+  CHECK(queuedCancel.destination() == 0);
+  CHECK(queuedCancel.observe(250, {}, visible) == Action::Move);
+  CHECK(queuedCancel.observe(280, {}, visible) == Action::Release);
+  queuedCancel.released();
+  CHECK(queuedCancel.observe(300, 0, {}) == Action::Cancelled);
+
+  MenuCombo cancelledOpening(2, 0, 100);
+  cancelledOpening.cancel();
+  CHECK(cancelledOpening.observe(1599, 0, {}) == Action::Wait);
+  CHECK(cancelledOpening.observe(1600, 0, {}) == Action::Cancelled);
+
+  MenuCombo latePopup(2, 0, 100);
+  CHECK(latePopup.observe(1599, 0, {}) == Action::Wait);
+  CHECK(latePopup.observe(1600, {}, visible) == Action::Failed);
+
+  MenuCombo stalled(4, 0, 100);
+  CHECK(stalled.observe(150, {}, MenuCombo::Popup{0, 2, 6, 0, false}) == Action::ScrollDown);
+  CHECK(stalled.observe(1600, {}, MenuCombo::Popup{0, 2, 6, 0, false}) == Action::Failed);
+}
+
+static void testMenuFocusAttempt() {
+  MenuFocusAttempt attempt;
+  CHECK(attempt.canStart());
+  attempt.begin(100, true);  // click posted and released, no activeControl yet
+  CHECK(!attempt.canStart() && !attempt.timedOut(599));
+  attempt.reset();  // window lost before confirmation, no click is still held
+  CHECK(attempt.canStart() && !attempt.timedOut(700));
+  attempt.begin(800, true);
+  CHECK(!attempt.timedOut(1299));
+  CHECK(attempt.timedOut(1300));
+  CHECK(!attempt.canStart() && !attempt.timedOut(1400));
+  attempt.reset();
+  attempt.begin(1500, false);  // target was not safely clickable
+  CHECK(!attempt.canStart() && !attempt.timedOut(2100));
+}
+
+static void testMenuHistory() {
+  MenuHistory history;
+  history.move(true);
+  CHECK(!history.position());
+  history.update({"a", "b", "b", "c"});
+  CHECK(history.position() == 3 && history.row(3) == "c");
+  history.move(true);
+  CHECK(history.position() == 2);
+  history.update({"b", "b", "c", "d"});
+  CHECK(history.position() == 1 && history.row(1) == "b");
+  history.update({"b", "b", "c", "d", "e"});
+  CHECK(history.position() == 1);
+  history.move(true);
+  history.move(true);
+  CHECK(history.position() == 0);
+  history.update({"c", "d", "e", "f"});
+  CHECK(history.position() == 0 && history.row(0) == "c");
+  for (int i = 0; i < 5; ++i) history.move(false);
+  CHECK(history.position() == 3);
+  history.update({"d", "e", "f", "g"});
+  CHECK(history.position() == 3 && history.row(3) == "g");
+  history.update({});
+  CHECK(!history.position());
+  history.update({"new"});
+  history.move(true);
+  history.move(false);
+  CHECK(history.position() == 0 && history.size() == 1);
+}
+
+static void testAutoMenuRecovery() {
+  AutoMenuRecovery recovery;
+  constexpr auto create = bc::Screen::Create, createMulti = bc::Screen::CreateMulti;
+  CHECK(!recovery.observe(100, create));
+  CHECK(!recovery.observe(3099, create));
+  CHECK(recovery.observe(3100, create));
+  CHECK(recovery.observe(3500, create));
+  CHECK(!recovery.observe(3501, createMulti));
+  CHECK(!recovery.observe(6500, createMulti));
+  CHECK(recovery.observe(6501, createMulti));
+  CHECK(!recovery.observe(7000, {}));  // exited creation, including a normal LAN lobby
+  CHECK(!recovery.observe(17000, {}));
+  CHECK(!recovery.observe(17001, create));
+  recovery.reset();
+  CHECK(!recovery.observe(22000, create));
+}
+
+static void testNativeKeyPolicy() {
+  using P = bc::NativeKeyPolicy;
+  using D = bc::NativeKeyDecision;
+  const P presets[] = {
+      P::none(),
+      P::buttons(),
+      P::typing(),
+      P::focusBlocked(),
+      P::arrowsAndActivate(),
+      P::arrowsAndCancelEscape(),
+      P::arrowsAndBlockEscape(),
+      P::scopedVerticalMenuOnly(),
+      P::scopedPageNavMenuOnly(),
+  };
+  // Pack/unpack must round-trip losslessly for every preset.
+  for (const P p : presets) CHECK(P::unpack(p.pack()) == p);
+  CHECK(!P::none().active);
+  CHECK(classifyNativeKey(bc::vkey::Down, false, false, P::none()) == D::Pass);
+
+  // Buttons vs Typing vs ArrowsAndActivate.
+  CHECK(classifyNativeKey(bc::vkey::Down, false, false, P::buttons()) == D::Forward);
+  CHECK(classifyNativeKey(bc::vkey::Left, false, false, P::buttons()) == D::Pass);
+  CHECK(classifyNativeKey(bc::vkey::Left, false, false, P::arrowsAndActivate()) == D::Forward);
+  CHECK(classifyNativeKey(bc::vkey::Down, false, false, P::typing()) == D::Pass);
+  CHECK(classifyNativeKey(bc::vkey::Tab, false, true, P::typing()) == D::Forward);
+  CHECK(classifyNativeKey(bc::vkey::F2, true, true, P::buttons()) == D::Pass);
+
+  // Escape policies for open vs closing popups.
+  CHECK(classifyNativeKey(bc::vkey::Escape, false, false, P::arrowsAndActivate()) == D::Pass);
+  CHECK(classifyNativeKey(bc::vkey::Escape, false, false, P::arrowsAndCancelEscape()) == D::ForwardOnce);
+  CHECK(classifyNativeKey(bc::vkey::Escape, false, false, P::arrowsAndBlockEscape()) == D::Block);
+  CHECK(classifyNativeKey(bc::vkey::Escape, true, false, P::arrowsAndBlockEscape()) == D::Pass);
+
+  // FocusBlocked keeps Escape, F9, F10, Snapshot, Ctrl+Shift+F2, Tab, F1, F2 and blocks edits.
+  CHECK(classifyNativeKey('A', false, false, P::focusBlocked()) == D::Block);
+  CHECK(classifyNativeKey(bc::vkey::Return, false, false, P::focusBlocked()) == D::Block);
+  CHECK(classifyNativeKey(bc::vkey::Tab, false, true, P::focusBlocked()) == D::Forward);
+  CHECK(classifyNativeKey(bc::vkey::Escape, false, false, P::focusBlocked()) == D::Pass);
+  CHECK(classifyNativeKey(bc::vkey::F9, false, false, P::focusBlocked()) == D::Pass);
+  CHECK(classifyNativeKey(bc::vkey::F10, false, false, P::focusBlocked()) == D::Pass);
+  CHECK(classifyNativeKey(bc::vkey::F2, true, true, P::focusBlocked()) == D::Pass);
+
+  // Menu-only scoped vertical & page navigation policies.
+  CHECK(P::scopedVerticalMenuOnly().menuOnly && P::scopedPageNavMenuOnly().menuOnly);
+  CHECK(classifyNativeKey(bc::vkey::Up, false, false, P::scopedVerticalMenuOnly()) == D::ForwardScoped);
+  CHECK(classifyNativeKey(bc::vkey::PageUp, false, false, P::scopedVerticalMenuOnly()) == D::Pass);
+  CHECK(classifyNativeKey(bc::vkey::Return, false, false, P::scopedVerticalMenuOnly()) == D::Pass);
+  CHECK(classifyNativeKey(bc::vkey::Tab, false, false, P::scopedVerticalMenuOnly()) == D::Forward);
+  CHECK(classifyNativeKey(bc::vkey::PageUp, false, false, P::scopedPageNavMenuOnly()) == D::ForwardScoped);
+  CHECK(classifyNativeKey(bc::vkey::Up, false, false, P::scopedPageNavMenuOnly()) == D::Pass);
+  CHECK(classifyNativeKey('A', false, false, P::scopedPageNavMenuOnly()) == D::Pass);
+}
+
 int main() {
   testText();
   testLang();
   testConfig();
+  testGameSetupRules();
+  testMenuLayout();
+  testNativeKeyPolicy();
+  testMenuCombo();
+  testMenuFocusAttempt();
+  testMenuHistory();
+  testAutoMenuRecovery();
   testDirection();
   testNames();
   testBatcher();
@@ -1922,6 +2288,7 @@ int main() {
   testActionRegistry();
   testPlural();
   testLangFiles();
+  testGameSetupScreenTranslations();
   testJournal();
   testMoveSound();
   testKeyOverrides();

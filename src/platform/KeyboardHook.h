@@ -5,14 +5,18 @@
 // triggered StarCraft's own A hotkey. BlindCraft installs a low-level
 // keyboard hook and *consumes* key presses while a game is running and the
 // StarCraft window is in front. Exceptions that always reach the game:
-//   - modifier keys on their own, the Windows key, Alt combinations
-//     (Alt+Tab, Alt+F4, Alt+Enter), F10 (StarCraft's game menu)
+//   - modifier keys on their own, the Windows key, OS Alt shortcuts
+//     (Alt+Tab, Alt+F4, Alt+Enter)
 //   - everything while "keyboard to StarCraft" is on (F11 toggles it)
 //   - chat: Shift+Enter opens StarCraft's chat line and every key goes to
 //     StarCraft until the message is sent (Enter) or cancelled (Esc).
 // Outside a match (StarCraft's menus) only F9 is taken, to open BlindCraft's
-// game setup (while that setup is open it takes every key), and the few keys
-// that move around a screen BlindCraft is reading: see StarCraftKeys.
+// game setup (while that setup is open it takes every key), and whichever
+// generic key groups are requested by the active NativeKeyPolicy.
+//
+// Screen agnosticism: KeyboardHook never knows about specific StarCraft screens
+// or control types (combos, lobbies, edit boxes). UI layers publish a generic
+// NativeKeyPolicy and coordinate critical native releases via commitNativeAction.
 //
 // Privacy: the hook looks at a key only when the StarCraft window is the
 // foreground window; otherwise it hands the key on untouched. Keys are never
@@ -23,11 +27,13 @@
 #include <atomic>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <future>
 #include <mutex>
 #include <thread>
 
 #include "../core/KeyPress.h"
+#include "../core/NativeKeyPolicy.h"
 #include "Win.h"
 
 namespace bc {
@@ -37,17 +43,10 @@ struct KeyEvent {
   Kind kind = Kind::Key;
   uint16_t vk = 0;
   bool ctrl = false, shift = false, alt = false;
-  bool repeat = false;  // auto-repeat of a held key
+  bool repeat = false;        // auto-repeat of a held key
+  bool screenScoped = false;  // true for control-scoped screen keys tied to screenEpoch_
   uint32_t repeatEpoch = 0;
-  uint32_t token = 0;   // attempt token for ChatPending so stale queued events are ignored
-};
-
-// Which keys BlindCraft takes while it reads one of StarCraft's own screens
-// (game/MenuReader.h). The rest goes to StarCraft, so its hotkeys work.
-enum class StarCraftKeys : uint8_t {
-  None,     // no screen is being read
-  Buttons,  // arrows, Tab, Home, End, Enter, Space, F1, F2
-  Typing    // only Tab, F1, F2: StarCraft's list or text box has the rest
+  uint32_t token = 0;         // ChatPending attempt token, or screenEpoch_ when screenScoped
 };
 
 class KeyboardHook {
@@ -76,22 +75,17 @@ class KeyboardHook {
   static constexpr uint64_t kChatPendingTimeoutMs = 1000;
 
   // Set by the game loop: consume keys only while a match is running.
-  void setInGame(bool v) {
-    if (inGame_.exchange(v) != v) {
-      if (!v) {
-        chatPendingToken_.fetch_add(1);
-        chat_.store(ChatState::Closed);
-      }
-      invalidateKeyRepeats();
-    }
-  }
+  void setInGame(bool v);
+  bool inGame() const { return inGame_.load(); }
 
   void setGameWindow(HWND w) {
     if (gameWindow_.exchange(w) != w) {
       cancelChatPending();
       invalidateKeyRepeats();
+      invalidateScreenEvents();
     }
   }
+  HWND gameWindow() const { return gameWindow_.load(); }
   bool isGameFocused() const {
     const HWND game = gameWindow_.load();
     return game != nullptr && GetForegroundWindow() == game;
@@ -125,14 +119,22 @@ class KeyboardHook {
   }
   // While BlindCraft's setup menu is open over StarCraft, take every key.
   void setCaptureAll(bool v) {
-    if (captureAll_.exchange(v) != v) invalidateKeyRepeats();
+    if (captureAll_.exchange(v) != v) {
+      invalidateKeyRepeats();
+      invalidateScreenEvents();
+    }
   }
-  // Set on every frame of a screen being read. It lapses by itself when the
-  // frames stop, as they do while a film plays or a mission loads, so the
-  // keys that skip a film reach StarCraft.
-  void setStarCraftKeys(StarCraftKeys v) {
-    starCraftKeysMs_.store(GetTickCount64());
-    if (starCraftKeys_.exchange(v) != v) invalidateKeyRepeats();
+  // Refreshes the active generic NativeKeyPolicy (lapses automatically after
+  // kScreenGoneMs if frames stop, e.g. during films or mission loading).
+  // Lock-free atomic update so commitNativeAction can safely invoke it while
+  // already holding `mutex_`.
+  void setNativeKeyPolicy(NativeKeyPolicy policy) {
+    nativePolicyMs_.store(GetTickCount64());
+    const uint16_t bits = policy.pack();
+    if (nativePolicyBits_.exchange(bits) != bits) {
+      invalidateKeyRepeats();
+      invalidateScreenEvents();
+    }
   }
   // Sound RTS controls (the default): F7 opens chat and Shift+Enter stays ours.
   // Classic controls: Shift+Enter opens StarCraft's chat line.
@@ -155,18 +157,25 @@ class KeyboardHook {
     if (capturingKey_.exchange(v) != v) invalidateKeyRepeats();
   }
   bool isCapturingKey() const { return capturingKey_.load(std::memory_order_relaxed); }
-  // Presses a key in StarCraft as if typed (the hook lets it through).
-  // Returns true if SendInput accepted both the key-down and key-up events.
-  static bool typeKey(uint16_t vk);
-  // Verifies StarCraft is still the foreground window immediately before
-  // synthesizing `vk` so focus changes never send Enter to another app.
+  // Synthesizes a key only while the game is in the foreground. Returns true
+  // if SendInput accepted both events (the hook ignores synthetic input).
   bool typeKeyIfFocused(uint16_t vk) const;
   bool passthrough() const { return passthrough_.load(); }
-  void setPassthrough(bool v) {
-    if (passthrough_.exchange(v) != v) invalidateKeyRepeats();
-  }
+  void setPassthrough(bool v);
 
+  // Atomically orders a native UI action (`post`) against hook routing under
+  // `mutex_`. Succeeds only when no queued keys are pending, passthrough and
+  // setup capture are off, the active policy matches `expected`, and `post()`
+  // returns true; then switches immediately to `next`. `post` must only do a
+  // nonblocking native post and must not call back into KeyboardHook.
+  bool commitNativeAction(NativeKeyPolicy expected, NativeKeyPolicy next, const std::function<bool()>& post);
+
+  // Invalidates held auto-repeats (e.g. on modifier press or menu transition).
   void invalidateKeyRepeats() { ++repeatEpoch_; }
+  // Invalidates stale screen-scoped events without being triggered by plain
+  // modifier presses (so e.g. PageUp followed by Shift+Tab keeps PageUp alive).
+  void invalidateScreenEvents() { ++screenEpoch_; }
+  bool currentScreenEvent(const KeyEvent& e) const { return !e.screenScoped || e.token == screenEpoch_.load(); }
   bool poll(KeyEvent& out);
 
  private:
@@ -175,7 +184,8 @@ class KeyboardHook {
   bool handle(WPARAM msg, const KBDLLHOOKSTRUCT& k);  // true = swallow
   bool route(WPARAM msg, const KBDLLHOOKSTRUCT& k, bool focused, bool ctrl, bool shift, uint64_t now);
 
-  void push(const KeyEvent& e);
+  void pushLocked(const KeyEvent& e);
+  void setPassthroughLocked(bool v);
   void threadMain(std::promise<bool>& ready);
 
   std::thread thread_;
@@ -190,17 +200,18 @@ class KeyboardHook {
   std::atomic<bool> captureAll_{false};
   std::atomic<bool> capturingKey_{false};
   std::atomic<bool> rts_{true};
-  std::atomic<StarCraftKeys> starCraftKeys_{StarCraftKeys::None};
-  std::atomic<uint64_t> starCraftKeysMs_{0};
+  std::atomic<uint16_t> nativePolicyBits_{0};
+  std::atomic<uint64_t> nativePolicyMs_{0};
   // One mask per virtual key 0..255, published by the game thread.
   std::atomic<uint8_t> capturedAltKeys_[256];
   KeyPresses presses_;
   std::array<bool, 256> modifiers_{};
   std::atomic<uint32_t> repeatEpoch_{0};
+  std::atomic<uint32_t> screenEpoch_{0};
   std::mutex mutex_;
   std::deque<KeyEvent> queue_;
 
   static KeyboardHook* instance_;
 };
 
-} // namespace bc
+}  // namespace bc

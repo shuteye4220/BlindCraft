@@ -36,9 +36,12 @@ add_library(blindcraft_core STATIC
   src/core/Config.cpp
   src/core/Direction.cpp
   src/core/EventBatcher.cpp
+  src/core/GameSetupRules.cpp
   src/core/IniFile.cpp
   src/core/IsoImage.cpp
   src/core/Lang.cpp
+  src/core/MenuCombo.cpp
+  src/core/MenuLayout.cpp
   src/core/MoveSound.cpp
   src/core/Triggers.cpp
   src/core/Names.cpp
@@ -60,7 +63,7 @@ target_compile_definitions(test_core PRIVATE BLINDCRAFT_TEST_DATA="${CMAKE_SOURC
 add_test(NAME core COMMAND test_core)
 
 if(WIN32 AND NOT BLINDCRAFT_TESTS_ONLY)
-  add_executable(test_keyboard_hook tests/test_keyboard_hook.cpp src/platform/KeyboardHook.cpp)
+  add_executable(test_keyboard_hook tests/test_keyboard_hook.cpp src/platform/KeyboardHook.cpp src/platform/NativeInput.cpp)
   target_link_libraries(test_keyboard_hook PRIVATE blindcraft_core user32)
   target_compile_definitions(test_keyboard_hook PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0601)
   add_test(NAME keyboard_hook COMMAND test_keyboard_hook)
@@ -176,6 +179,13 @@ add_executable(BlindCraft
   src/game/Info.cpp
   src/game/Menu.cpp
   src/game/MenuReader.cpp
+  src/game/ui/AutoMenuMonitor.cpp
+  src/game/ui/CampaignNavigator.cpp
+  src/game/ui/ComboControl.cpp
+  src/game/ui/DialogFormatter.cpp
+  src/game/ui/EditControl.cpp
+  src/game/ui/ListControl.cpp
+  src/game/ui/LobbyHistoryControl.cpp
   src/game/Navigation.cpp
   src/game/Selection.cpp
   src/game/Session.cpp
@@ -186,6 +196,7 @@ add_executable(BlindCraft
   src/platform/KeyWindow.cpp
   src/platform/Launcher.cpp
   src/platform/Mpq.cpp
+  src/platform/NativeInput.cpp
   src/platform/Trust.cpp
   src/platform/Win.cpp
   src/platform/Wine.cpp

@@ -2,6 +2,7 @@
 #include "Dialogs.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstring>
 
 namespace bc {
@@ -82,6 +83,10 @@ struct RawDialog {
 };
 #pragma pack(pop)
 static_assert(sizeof(RawDialog) == 0x56, "must match StarCraft's layout");
+// BWAPI 4.4.0 BW/Dialog.h: _dlg::pFirstChild and _list::bCurrStr / bDirection.
+static_assert(offsetof(RawDialog, dialog.firstChild) == 0x42);
+static_assert(offsetof(RawDialog, list.current) == 0x48);
+static_assert(offsetof(RawDialog, list.direction) == 0x4C);
 
 bool isText(uint16_t type) { return type >= 9 && type <= 11; }
 
@@ -167,6 +172,22 @@ Screen StarCraftMemory::screen() const {
   return read(kGluesMode, &v, sizeof(v)) ? static_cast<Screen>(v) : Screen::Unknown;
 }
 
+namespace {
+
+MenuLayout::Rect toLayoutRect(const RECT& r) {
+  // BWAPI's native rect ends at left + width - 1, top + height - 1.
+  return {static_cast<int>(r.left), static_cast<int>(r.top),
+          static_cast<int>(r.right) + 1, static_cast<int>(r.bottom) + 1};
+}
+
+}  // namespace
+
+MenuLayout::Rect DialogControl::layoutRect() const { return toLayoutRect(rect); }
+
+MenuLayout::Rect DialogControl::hotLayoutRect() const { return toLayoutRect(hot); }
+
+MenuLayout::Rect GameDialog::layoutRect() const { return toLayoutRect(rect); }
+
 bool StarCraftMemory::readControl(uint32_t address, const RECT& parent, DialogControl& out, uint32_t& next) const {
   RawDialog raw{};
   if (!read(address, &raw, sizeof(raw)) || raw.type > 14) return false;
@@ -185,18 +206,24 @@ bool StarCraftMemory::readControl(uint32_t address, const RECT& parent, DialogCo
   if (out.isButton()) {
     const RawRect& r = raw.button.response;  // in the dialog, like the rect
     const RECT hot{parent.left + r.left, parent.top + r.top, parent.left + r.right, parent.top + r.bottom};
-    if (r.right > r.left && r.bottom > r.top && hot.left >= 0 && hot.top >= 0 && hot.right <= 640 && hot.bottom <= 480)
+    if (r.right > r.left && r.bottom > r.top && hot.left >= 0 && hot.top >= 0 &&
+        hot.right <= MenuLayout::kWidth && hot.bottom <= MenuLayout::kHeight)
       out.hot = hot;
   }
   if (out.isOption()) out.checked = raw.option.enabled != 0;
-  if (out.isList()) {
+  if (out.hasEntries()) {
     std::vector<uint32_t> strings(raw.list.count);
-    if (!strings.empty() && read(raw.list.strings, strings.data(), strings.size() * sizeof(uint32_t)))
+    out.entriesReadable = strings.empty() || read(raw.list.strings, strings.data(), strings.size() * sizeof(uint32_t));
+    if (out.entriesReadable)
       for (uint32_t s : strings) out.entries.push_back(cleanGameText(readText(s, 256)));
     out.selected = raw.list.selected < out.entries.size() ? raw.list.selected : -1;
-    out.firstShown = raw.list.offset;
-    out.rowHeight = raw.list.spacing;
-    out.rowsShown = raw.list.perPage;
+    if (out.isCombo()) {
+      out.current = raw.list.current < out.entries.size() ? raw.list.current : -1;
+      out.direction = raw.list.direction;
+      out.firstShown = raw.list.offset;
+      out.rowHeight = raw.list.spacing;
+      out.rowsShown = raw.list.perPage;
+    }
   }
   return true;
 }
@@ -207,8 +234,12 @@ std::vector<GameDialog> StarCraftMemory::dialogs(const std::function<bool(const 
   if (!read(kDialogList, &address, sizeof(address))) return out;
   for (size_t seen = 0; address && seen < kMaxDialogs; ++seen) {
     RawDialog raw{};
-    if (!read(address, &raw, sizeof(raw)) || raw.type != 0) break;
+    if (!read(address, &raw, sizeof(raw))) break;
     GameDialog d;
+    if (raw.type != 0) {
+      address = raw.next;
+      continue;
+    }
     d.address = address;
     d.name = cleanGameText(readText(raw.text, 64));
     d.flags = raw.flags;

@@ -133,8 +133,8 @@ Run `BlindCraft.exe`. It speaks, then opens the **game setup**:
 | Choice | What happens |
 |---|---|
 | Campaign | Choose one of the six episodes. BlindCraft goes to it through StarCraft's menus; with several player names you choose yours first. |
-| Custom game against the computer | Choose map, race, number of opponents, their race, game type (Melee, Free For All, One on One or Use Map Settings: StarCraft has no team games against the computer), then Start. |
-| Host a LAN game | Choose map, race, game type (Top vs Bottom and Team Melee as well), and how many players to wait for. |
+| Custom game against the computer | Choose map, race, number of opponents, their race, game type (Melee, Free For All or Use Map Settings: StarCraft only offers One on One and team types in multiplayer), then Start. |
+| Host a LAN game | Choose map, race, game type (One on One, Top vs Bottom and Team Melee as well), and how many players to wait for. |
 | Join a LAN game | Joins the first LAN game it finds. |
 | StarCraft's own menus | BWAPI doesn't click anything; BlindCraft reads the menus aloud (see [KEYS.md](KEYS.md)). Use this for saved games, player names and Battle.net. |
 | Play again | Repeats your last settings. |

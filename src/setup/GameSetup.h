@@ -38,11 +38,10 @@ struct GameChoice {
   int minPlayers = 2;
   bool autoRestart = false;
   int campaign = 1;         // 1 Rebel Yell ... 6 The Queen of Blades
-};
 
-// Whether StarCraft offers a game type (bwapi.ini's name, "TOP_VS_BOTTOM")
-// for this kind of game: the team types only for LAN games.
-bool gameTypeAllowed(GameChoice::Mode mode, const std::string& type);
+  // True when BWAPI's [auto_menu] drives StarCraft's Create / CreateMulti screen.
+  bool usesCreateAutoMenu() const { return mode == Mode::Custom || mode == Mode::Host; }
+};
 
 // Lists *.scm and *.scx under <scDir>\maps (not replays), sorted by folder
 // then name. At most 5000 maps and 6 folder levels.
@@ -56,7 +55,7 @@ class GameSetup {
 
   // Opens the setup menu. `inStarCraft` is true when opened with F9 from
   // StarCraft's menus rather than before StarCraft starts.
-  void open(bool inStarCraft);
+  void open(bool inStarCraft, bool recoverAutoMenu = false);
   bool isOpen() const { return menus_.isOpen(); }
   void key(const KeyEvent& k) { menus_.key(k); }
 
@@ -71,6 +70,10 @@ class GameSetup {
   std::string describe(const GameChoice& c) const;
 
  private:
+  // Read a normalized snapshot without rewriting the saved setup. The caller
+  // may request a notice to announce when it presents "Play again".
+  GameChoice loadChoice(std::string* notice) const;
+  void normalizeChoice(GameChoice& c, std::string* notice) const;
   void chooseCampaign();
   void chooseMap(std::shared_ptr<GameChoice> c);
   void chooseRace(std::shared_ptr<GameChoice> c);
@@ -79,7 +82,7 @@ class GameSetup {
   void chooseGameType(std::shared_ptr<GameChoice> c);
   void choosePlayers(std::shared_ptr<GameChoice> c);
   void confirm(std::shared_ptr<GameChoice> c, bool onToggle = false);
-  void finish(const GameChoice& c);
+  void finish(const GameChoice& c, bool saveChoice = true);
   void remember(const GameChoice& c);
   std::string raceLabel(const std::string& race) const;
   void appendLog(const std::string& line) const;

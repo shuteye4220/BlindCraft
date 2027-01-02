@@ -6,8 +6,10 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <system_error>
 
+#include "../core/GameSetupRules.h"
 #include "../core/IniFile.h"
 #include "../platform/Win.h"
 #include "MapRecovery.h"
@@ -32,6 +34,19 @@ bool safeIniValue(const std::string& v) {
 }
 
 const char* kRaces[] = {"Terran", "Protoss", "Zerg", "Random"};
+
+std::optional<GameSetupRules::Mode> rulesMode(GameChoice::Mode mode) {
+  if (mode == GameChoice::Mode::Custom) return GameSetupRules::Mode::Custom;
+  if (mode == GameChoice::Mode::Host) return GameSetupRules::Mode::Host;
+  return std::nullopt;
+}
+
+GameSetupRules::Result normalizedType(const GameChoice& c) {
+  const auto mode = rulesMode(c.mode);
+  // No verified team split is available until the selected map is loaded.
+  return mode ? GameSetupRules::normalize(*mode, c.gameType, c.gameTypeExtra)
+              : GameSetupRules::Result{c.gameType, c.gameTypeExtra};
+}
 
 // Every choice in setup leads on to the next question, so menus stay open
 // underneath: Escape goes back one step, and a step that can't open (no
@@ -104,6 +119,10 @@ std::string GameSetup::raceLabel(const std::string& race) const {
 }
 
 GameChoice GameSetup::lastChoice() const {
+  return loadChoice(nullptr);
+}
+
+GameChoice GameSetup::loadChoice(std::string* notice) const {
   const Config& cfg = ctx_.config;
   GameChoice c;
   const std::string mode = cfg.getString("setup_mode", "");
@@ -119,15 +138,21 @@ GameChoice GameSetup::lastChoice() const {
   c.enemyRace = cfg.getString("setup_enemy_race", "Random");
   c.gameType = cfg.getString("setup_game_type", "MELEE");
   c.gameTypeExtra = cfg.getString("setup_game_type_extra", "");
-  // An older setup may remember a team type for a game against the computer.
-  if (!gameTypeAllowed(c.mode, c.gameType)) {
-    c.gameType = "MELEE";
-    c.gameTypeExtra.clear();
-  }
   c.minPlayers = cfg.getInt("setup_min_players", 2, 2, 8);
   c.autoRestart = cfg.getBool("setup_auto_restart", false);
   c.campaign = cfg.getInt("setup_campaign", 1, 1, 6);
+  normalizeChoice(c, notice);
   return c;
+}
+
+void GameSetup::normalizeChoice(GameChoice& c, std::string* notice) const {
+  auto result = normalizedType(c);
+  c.gameType = std::move(result.gameType);
+  c.gameTypeExtra = std::move(result.gameTypeExtra);
+  if (!notice) return;
+  if (result.typeCorrected) *notice = ctx_.t("SETUP_TYPE_NORMALIZED", {ctx_.t("GAMETYPE_" + c.gameType)});
+  else if (result.extraCorrected) *notice = ctx_.t("SETUP_EXTRA_NORMALIZED");
+  else notice->clear();
 }
 
 void GameSetup::remember(const GameChoice& c) {
@@ -154,10 +179,13 @@ void GameSetup::remember(const GameChoice& c) {
 std::string GameSetup::describe(const GameChoice& c) const {
   switch (c.mode) {
     case GameChoice::Mode::Custom:
+      if (c.gameType == "USE_MAP_SETTINGS")
+        return ctx_.t("SETUP_DESC_CUSTOM_UMS", {c.mapLabel, ctx_.t("GAMETYPE_" + c.gameType)});
       return ctx_.t("SETUP_DESC_CUSTOM", {c.mapLabel, raceLabel(c.race), arg(c.enemies), raceLabel(c.enemyRace),
                                           ctx_.t("GAMETYPE_" + c.gameType)});
     case GameChoice::Mode::Host:
-      return ctx_.t("SETUP_DESC_HOST", {c.mapLabel, raceLabel(c.race), arg(c.minPlayers)});
+      return ctx_.t("SETUP_DESC_HOST_TYPE", {c.mapLabel, raceLabel(c.race), arg(c.minPlayers),
+                                            ctx_.t("GAMETYPE_" + c.gameType)});
     case GameChoice::Mode::Join:
       return ctx_.t("SETUP_DESC_JOIN", {raceLabel(c.race)});
     case GameChoice::Mode::Campaign:
@@ -167,17 +195,22 @@ std::string GameSetup::describe(const GameChoice& c) const {
   return ctx_.t("SETUP_MANUAL");
 }
 
-void GameSetup::open(bool inStarCraft) {
+void GameSetup::open(bool inStarCraft, bool recoverAutoMenu) {
   maps_ = findMaps(scDir_);
   Menu m;
   m.title = ctx_.t(inStarCraft ? "SETUP_TITLE_RESTART" : "SETUP_TITLE");
   MenuPage page{m.title, {}};
-  const GameChoice last = lastChoice();
+  std::string notice;
+  const GameChoice last = loadChoice(&notice);
   if (!ctx_.config.getString("setup_mode", "").empty()) {
     page.items.push_back({ctx_.t("SETUP_AGAIN", {describe(last)}), [this, last] { finish(last); }});
+    if (!notice.empty()) {
+      appendLog("Normalized saved game setup: " + last.gameType + ", using the default game type extra");
+      m.title += ". " + notice;
+    }
   }
-  auto start = [this](GameChoice::Mode mode) {
-    auto c = std::make_shared<GameChoice>(lastChoice());
+  auto start = [this, last](GameChoice::Mode mode) {
+    auto c = std::make_shared<GameChoice>(last);
     c->mode = mode;
     if (mode == GameChoice::Mode::Join) chooseRace(c);
     else chooseMap(c);
@@ -186,10 +219,11 @@ void GameSetup::open(bool inStarCraft) {
   page.items.push_back({ctx_.t("SETUP_CUSTOM"), [start] { start(GameChoice::Mode::Custom); }});
   page.items.push_back({ctx_.t("SETUP_HOST"), [start] { start(GameChoice::Mode::Host); }});
   page.items.push_back({ctx_.t("SETUP_JOIN"), [start] { start(GameChoice::Mode::Join); }});
-  page.items.push_back({ctx_.t("SETUP_MANUAL"), [this] {
-    GameChoice c = lastChoice();
+  if (recoverAutoMenu) m.item = page.items.size();
+  page.items.push_back({ctx_.t("SETUP_MANUAL"), [this, last, recoverAutoMenu] {
+    GameChoice c = last;
     c.mode = GameChoice::Mode::Manual;
-    finish(c);
+    finish(c, !recoverAutoMenu);
   }});
   m.pages.push_back(std::move(page));
   stayOpen(m);
@@ -324,37 +358,22 @@ void GameSetup::chooseEnemyRace(std::shared_ptr<GameChoice> c) {
   menus_.push(std::move(m));
 }
 
-// StarCraft's single-player Custom Game has no team games: Top vs Bottom and
-// the Team types need other people, so only LAN games offer them. Picking
-// one for a game against the computer makes the game fail to start.
-bool gameTypeAllowed(GameChoice::Mode mode, const std::string& type) {
-  if (type == "MELEE" || type == "FREE_FOR_ALL" || type == "ONE_ON_ONE" || type == "USE_MAP_SETTINGS") return true;
-  return mode == GameChoice::Mode::Host && (type == "TOP_VS_BOTTOM" || type == "TEAM_MELEE");
-}
-
 void GameSetup::chooseGameType(std::shared_ptr<GameChoice> c) {
-  static const char* types[] = {"MELEE", "FREE_FOR_ALL", "ONE_ON_ONE", "USE_MAP_SETTINGS",
-                                "TOP_VS_BOTTOM", "TEAM_MELEE"};
-  if (!gameTypeAllowed(c->mode, c->gameType)) {
-    c->gameType = "MELEE";
-    c->gameTypeExtra.clear();
-  }
+  const auto mode = rulesMode(c->mode);
+  if (!mode) return;
+  const auto initial = normalizedType(*c);  // switching modes may invalidate the saved type
   Menu m;
   m.title = ctx_.t("SETUP_CHOOSE_GAME_TYPE");
   MenuPage page{m.title, {}};
-  for (const char* t : types) {
-    const std::string type = t;
-    if (!gameTypeAllowed(c->mode, type)) continue;
+  for (const auto id : GameSetupRules::allowedTypes(*mode)) {
+    const std::string type(id);
     page.items.push_back({ctx_.t("GAMETYPE_" + type), [this, c, type] {
       c->gameType = type;
-      // Team games need the team split StarCraft shows below the type.
-      if (type == "TOP_VS_BOTTOM") c->gameTypeExtra = "1 vs " + std::to_string(std::max(1, c->enemies));
-      else if (type == "TEAM_MELEE") c->gameTypeExtra = "2";
-      else c->gameTypeExtra.clear();
+      c->gameTypeExtra.clear();
       if (c->mode == GameChoice::Mode::Host) choosePlayers(c);
       else confirm(c);
     }});
-    if (type == c->gameType) m.item = page.items.size() - 1;
+    if (type == initial.gameType) m.item = page.items.size() - 1;
   }
   m.pages.push_back(std::move(page));
   stayOpen(m);
@@ -404,15 +423,22 @@ void GameSetup::confirm(std::shared_ptr<GameChoice> c, bool onToggle) {
   menus_.push(std::move(m));
 }
 
-void GameSetup::finish(const GameChoice& c) {
-  remember(c);
+void GameSetup::finish(const GameChoice& choice, bool saveChoice) {
+  GameChoice c = choice;
+  std::string notice;
+  normalizeChoice(c, &notice);
   if (!writeBwapiIni(c)) {
     ctx_.audio.error();
     ctx_.say("SETUP_WRITE_FAILED", {joinPath(joinPath(scDir_, "bwapi-data"), "bwapi.ini"), lastWriteError_});
     return;
   }
+  if (saveChoice) remember(c);
   menus_.clear();
   if (onStart) onStart(c);
+  if (!notice.empty()) {
+    appendLog("Normalized game setup before launch: " + c.gameType + ", using the default game type extra");
+    ctx_.sayText(notice, false);
+  }
 }
 
 bool GameSetup::writeBwapiIni(const GameChoice& c) const {
@@ -451,9 +477,10 @@ bool GameSetup::writeBwapiIni(const GameChoice& c) const {
   }
   const bool ownMenus = c.mode == GameChoice::Mode::Manual || c.mode == GameChoice::Mode::Campaign;
   if (!ownMenus) {
+    const auto type = normalizedType(c);
     v.push_back({"race", c.race});
-    v.push_back({"game_type", c.gameType});
-    v.push_back({"game_type_extra", c.gameTypeExtra});
+    v.push_back({"game_type", type.gameType});
+    v.push_back({"game_type_extra", type.gameTypeExtra});
     v.push_back({"character_name", player});
     v.push_back({"lan_mode", "Local Area Network (UDP)"});
     v.push_back({"mapiteration", "RANDOM"});

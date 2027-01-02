@@ -14,22 +14,6 @@ bool down(uint16_t vk) { return (GetAsyncKeyState(static_cast<int>(vk)) & 0x8000
 
 // Without frames for this long, StarCraft isn't showing the screen any more.
 constexpr uint64_t kScreenGoneMs = 700;
-
-// Keys owned by BlindCraft's native-dialog reader (MenuReader). Modifier
-// combinations like Ctrl+Shift+F2 are excluded so global bug reports are never
-// misrouted as plain F2 screen re-reads.
-bool screenKey(uint16_t vk, bool ctrl, bool shift, StarCraftKeys keys) {
-  switch (vk) {
-    case vkey::Tab:
-      return !ctrl && keys != StarCraftKeys::None;
-    case vkey::F1: case vkey::F2:
-      return !ctrl && !shift && keys != StarCraftKeys::None;
-    case vkey::Up: case vkey::Down: case vkey::Home: case vkey::End: case vkey::Return: case vkey::Space:
-      return !ctrl && !shift && keys == StarCraftKeys::Buttons;
-    default:
-      return false;
-  }
-}
 }  // namespace
 
 bool KeyboardHook::start() {
@@ -83,23 +67,49 @@ LRESULT CALLBACK KeyboardHook::hookProc(int code, WPARAM wParam, LPARAM lParam) 
   return CallNextHookEx(nullptr, code, wParam, lParam);
 }
 
-void KeyboardHook::push(const KeyEvent& e) {
-  std::lock_guard<std::mutex> lock(mutex_);
+void KeyboardHook::pushLocked(const KeyEvent& e) {
   if (queue_.size() >= kMaxQueued) queue_.pop_front();
   queue_.push_back(e);
 }
 
-bool KeyboardHook::typeKey(uint16_t vk) {
+void KeyboardHook::setInGame(bool v) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (inGame_.exchange(v) == v) return;
+  if (!v) {
+    passthrough_.store(false);
+    chatPendingToken_.fetch_add(1);
+    chat_.store(ChatState::Closed);
+  }
+  invalidateKeyRepeats();
+  invalidateScreenEvents();
+}
+
+void KeyboardHook::setPassthroughLocked(bool v) {
+  if (passthrough_.exchange(v) != v) invalidateKeyRepeats();
+}
+
+void KeyboardHook::setPassthrough(bool v) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  setPassthroughLocked(v && inGame_.load());
+}
+
+bool KeyboardHook::commitNativeAction(NativeKeyPolicy expected, NativeKeyPolicy next,
+                                      const std::function<bool()>& post) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (!queue_.empty() || passthrough_.load() || captureAll_.load() ||
+      nativePolicyBits_.load() != expected.pack() || !post()) {
+    return false;
+  }
+  setNativeKeyPolicy(next);
+  return true;
+}
+
+bool KeyboardHook::typeKeyIfFocused(uint16_t vk) const {
   INPUT in[2] = {};
   in[0].type = in[1].type = INPUT_KEYBOARD;
   in[0].ki.wVk = in[1].ki.wVk = vk;
   in[1].ki.dwFlags = KEYEVENTF_KEYUP;
-  return SendInput(2, in, sizeof(INPUT)) == 2;
-}
-
-bool KeyboardHook::typeKeyIfFocused(uint16_t vk) const {
-  if (!isGameFocused()) return false;
-  return typeKey(vk);
+  return isGameFocused() && SendInput(2, in, sizeof(INPUT)) == 2;
 }
 
 void KeyboardHook::setCapturedAltKeys(const std::array<uint8_t, 256>& masks) {
@@ -115,7 +125,8 @@ bool KeyboardHook::poll(KeyEvent& out) {
   while (!queue_.empty()) {
     out = queue_.front();
     queue_.pop_front();
-    if (!out.repeat || out.repeatEpoch == repeatEpoch_.load()) return true;
+    if (out.repeat && out.repeatEpoch != repeatEpoch_.load()) continue;
+    if (currentScreenEvent(out)) return true;
   }
   return false;
 }
@@ -142,9 +153,13 @@ bool KeyboardHook::route(WPARAM msg, const KBDLLHOOKSTRUCT& k, bool focused,
   }
   if (isUp) return presses_.release(vk);
   if (!isDown) return false;
+  // Route and publish as a unit so the game thread cannot commit an atomic
+  // native action (or end a match) using a partially routed key.
+  std::lock_guard<std::mutex> lock(mutex_);
   const bool alt = (k.flags & LLKHF_ALTDOWN) != 0;
   const auto combo = KeyCombo{vk, ctrl, shift, alt}.code();
   const bool inGame = inGame_.load(), setup = captureAll_.load();
+  const bool capturing = capturingKey_.load(std::memory_order_relaxed);
   ChatState chat = chat_.load();
   // Cancel an unconfirmed Sound RTS F7 chat-open attempt immediately on focus
   // loss, match exit, or timeout so the keyboard can never remain trapped and
@@ -156,20 +171,27 @@ bool KeyboardHook::route(WPARAM msg, const KBDLLHOOKSTRUCT& k, bool focused,
     chat = chat_.load();
   }
   const auto epoch = repeatEpoch_.load();
-  const uint64_t screenMs = starCraftKeysMs_.load();
+  const auto screenEpoch = screenEpoch_.load();
+  const uint64_t screenMs = nativePolicyMs_.load();
   const bool freshScreen = screenMs != 0 && (nowMs <= screenMs || nowMs - screenMs < kScreenGoneMs);
-  const auto screen = chat == ChatState::Closed && freshScreen ? starCraftKeys_.load() : StarCraftKeys::None;
-  const uint64_t context = (static_cast<uint64_t>(epoch) << 10) |
-                           (static_cast<uint64_t>(static_cast<uint8_t>(screen)) << 2) |
+  NativeKeyPolicy policy =
+      chat == ChatState::Closed && freshScreen ? NativeKeyPolicy::unpack(nativePolicyBits_.load())
+                                               : NativeKeyPolicy::none();
+  if (inGame && (capturing || policy.menuOnly)) policy = NativeKeyPolicy::none();
+
+  const auto routing = (setup || alt) ? NativeKeyDecision::Pass : classifyNativeKey(vk, ctrl, shift, policy);
+  const bool scoped = routing == NativeKeyDecision::ForwardScoped;
+  const uint64_t context = (static_cast<uint64_t>(epoch) << 20) |
+                           (static_cast<uint64_t>(policy.pack()) << 2) |
                            static_cast<uint8_t>(chat);
-  const KeyEvent event{KeyEvent::Kind::Key, vk, ctrl, shift, alt, false, epoch};
+  const KeyEvent event{KeyEvent::Kind::Key, vk, ctrl, shift, alt, false, scoped, epoch, scoped ? screenEpoch : 0};
   switch (presses_.repeat(vk, combo, context, focused)) {
     case KeyPresses::Repeat::Pass: return false;
     case KeyPresses::Repeat::Suppress: return true;
     case KeyPresses::Repeat::Dispatch: {
       auto repeat = event;
       repeat.repeat = true;
-      push(repeat);
+      pushLocked(repeat);
       return true;
     }
     case KeyPresses::Repeat::Fresh: break;
@@ -179,17 +201,19 @@ bool KeyboardHook::route(WPARAM msg, const KBDLLHOOKSTRUCT& k, bool focused,
     return consumed;
   };
   const auto dispatch = [&](bool repeatable = true) {
-    push(event);
+    pushLocked(event);
     return remember(true, repeatable);
   };
   if (!focused || (alt && isOsAltReserved(vk))) return remember(false);
   if (setup) return alt ? remember(false) : dispatch();
 
+  const auto dispatchScreenKey = [&] {
+    if (routing == NativeKeyDecision::Block) return remember(true);
+    return dispatch(routing != NativeKeyDecision::ForwardOnce);
+  };
+
   if (!inGame) {
-    if (screen != StarCraftKeys::None) {
-      if (alt) return remember(false);
-      if (screenKey(vk, ctrl, shift, screen)) return dispatch();
-    }
+    if (routing != NativeKeyDecision::Pass) return dispatchScreenKey();
     return !alt && vk == vkey::F9 ? dispatch(false) : remember(false);
   }
 
@@ -206,20 +230,18 @@ bool KeyboardHook::route(WPARAM msg, const KBDLLHOOKSTRUCT& k, bool focused,
     if (!alt && (vk == vkey::Return || vk == vkey::Escape)) {
       chat_.store(ChatState::Closed);
       invalidateKeyRepeats();
-      push(KeyEvent{KeyEvent::Kind::ChatEnded});
+      pushLocked(KeyEvent{KeyEvent::Kind::ChatEnded});
     }
     return remember(false);
   }
-
-  const bool capturing = capturingKey_.load(std::memory_order_relaxed);
 
   // F11 toggles passthrough in both directions during a match (including while
   // reading a native StarCraft dialog), EXCEPT during Key bindings capture
   // where F11 must reach captureKey() to be rejected as a reserved key.
   if (!capturing && !alt && vk == vkey::F11) {
     const bool now = !passthrough_.load();
-    setPassthrough(now);
-    push(KeyEvent{now ? KeyEvent::Kind::PassthroughOn : KeyEvent::Kind::PassthroughOff});
+    setPassthroughLocked(now);
+    pushLocked(KeyEvent{now ? KeyEvent::Kind::PassthroughOn : KeyEvent::Kind::PassthroughOff});
     return remember(true, false);
   }
   // When passthrough is active, even native StarCraft dialog keys go straight
@@ -229,11 +251,10 @@ bool KeyboardHook::route(WPARAM msg, const KBDLLHOOKSTRUCT& k, bool focused,
   // Native screens read during a match: Alt keys and non-reader keys go to
   // StarCraft, plain F2 re-reads the screen, and Ctrl+Shift+F2 dispatches once
   // to Session for a bug report without triggering a screen re-read.
-  if (!capturing && screen != StarCraftKeys::None) {
+  if (!capturing && policy.active) {
     if (alt) return remember(false);
     if (ctrl && shift && vk == vkey::F2) return dispatch(false);
-    if (screenKey(vk, ctrl, shift, screen)) return dispatch();
-    return remember(false);
+    return routing == NativeKeyDecision::Pass ? remember(false) : dispatchScreenKey();
   }
 
   // Alt shortcuts stay StarCraft's and Windows's (Alt+Tab, Alt+F4, Alt+X...)
@@ -258,17 +279,17 @@ bool KeyboardHook::route(WPARAM msg, const KBDLLHOOKSTRUCT& k, bool focused,
     // to confirm chat opened before transitioning to ChatState::Open.
     KeyEvent pending{KeyEvent::Kind::ChatPending, vkey::F7};
     pending.token = token;
-    push(pending);
+    pushLocked(pending);
     return remember(true, false);
   }
   if (!rts && !capturing && isClassicChatKey(KeyCombo{vk, ctrl, shift, false})) {
     chat_.store(ChatState::Open);
     invalidateKeyRepeats();
-    push(KeyEvent{KeyEvent::Kind::ChatStarted});
+    pushLocked(KeyEvent{KeyEvent::Kind::ChatStarted});
     return remember(false);
   }
   const bool bugReport = ctrl && shift && vk == vkey::F2;
   return dispatch(!capturing && !bugReport);
 }
 
-} // namespace bc
+}  // namespace bc

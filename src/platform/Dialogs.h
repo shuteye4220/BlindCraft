@@ -6,7 +6,7 @@
 // (buttons, lists, text). BWAPI documents their layout for 1.16.1
 // (bwapi/BWAPI/Source/BW/Dialog.h and Offsets.h); this file reads the same
 // structures from outside. It only reads: controls are worked with ordinary
-// mouse messages (game/MenuReader.cpp).
+// mouse messages (platform/NativeInput.cpp).
 #pragma once
 
 #include <cstdint>
@@ -15,19 +15,10 @@
 #include <string>
 #include <vector>
 
+#include "../core/MenuLayout.h"
 #include "Win.h"
 
 namespace bc {
-
-// gwGameMode: what the program as a whole is doing.
-enum class GameMode : int { Intro = 0, Run = 3, Menus = 4, Cinematic = 10, Unknown = -1 };
-
-// glGluesMode: which menu screen is up.
-enum class Screen : int {
-  MainMenu = 0, Connect = 2, Lobby = 3, BattleNet = 4, Login = 5, Campaign = 6,
-  BriefingTerran = 7, BriefingZerg = 8, BriefingProtoss = 9, GameList = 10, Create = 11, CreateMulti = 12,
-  Load = 13, ScoreFirst = 14, ScoreLast = 19, ExpansionCampaign = 22, Unknown = -1
-};
 
 struct DialogControl {
   enum class Type : uint16_t {
@@ -43,16 +34,32 @@ struct DialogControl {
   std::string text;    // cleaned: no colour codes, no hotkey letter in front
   bool checked = false;
   std::vector<std::string> entries;  // List and Combo
+  bool entriesReadable = true;       // distinguish a failed read from an empty list
   int selected = -1;
-  int firstShown = 0, rowHeight = 0, rowsShown = 0;  // List: what is scrolled into view
+  int current = -1;  // committed entry; selected may be a temporary mouse highlight
+  uint8_t direction = 0;  // bDirection bit 0: combo expands upwards
+  int firstShown = 0, rowHeight = 0, rowsShown = 0;  // what is scrolled into view
 
+  // Converts the inclusive bounds read from StarCraft to MenuLayout's
+  // half-open bounds, so the last row doesn't lose its bottom pixel.
+  MenuLayout::Rect layoutRect() const;
+  // Converts the inclusive response/hotspot rect (`hot`) to half-open logical
+  // coordinates for MenuLayout::rectCenter().
+  MenuLayout::Rect hotLayoutRect() const;
   bool visible() const { return (flags & 0x8) != 0; }
   bool disabled() const { return (flags & 0x2) != 0; }
+  // Classic sets/clears this bit on the edit control when activating its
+  // text input; the parent's active child is not the same signal.
+  bool editActive() const { return type == Type::Edit && (flags & 0x40000000) != 0; }
   bool isButton() const {
     return type == Type::DefaultButton || type == Type::Button || type == Type::HighlightButton;
   }
   bool isOption() const { return type == Type::Option || type == Type::CheckBox; }
-  bool isList() const { return type == Type::List || type == Type::Combo; }
+  bool isListBox() const { return type == Type::List; }
+  bool isCombo() const { return type == Type::Combo; }
+  bool comboOpen() const { return isCombo() && (flags & 0x00100000) != 0; }  // BWAPI CTRL_TOP
+  // Both controls have the same entry layout even when their behavior differs.
+  bool hasEntries() const { return isListBox() || isCombo(); }
   bool isText() const { return type == Type::TextLeft || type == Type::TextRight || type == Type::TextCentre; }
 };
 
@@ -63,6 +70,8 @@ struct GameDialog {
   RECT rect{};
   std::vector<DialogControl> controls;
 
+  // Converts the dialog's inclusive native bounds to half-open logical coords.
+  MenuLayout::Rect layoutRect() const;
   bool visible() const { return (flags & 0x8) != 0; }
   const DialogControl* find(int index) const {
     for (const auto& c : controls)
