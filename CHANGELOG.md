@@ -2,6 +2,22 @@
 
 Release notes are taken from the section matching the tag.
 
+## v0.1.0-alpha.56
+
+- **Game setup and StarCraft's own screens** (PR #6, by sanslash332):
+  - Game types follow StarCraft's own create-game screens: against the
+    computer, Melee, Free For All and Use Map Settings; One on One, Top vs
+    Bottom and Team Melee only when hosting a LAN game. A saved setup that
+    needed correcting tells you what it uses instead.
+  - When BWAPI's automatic setup gets stuck on a screen, BlindCraft says
+    so, and F9 offers to restart without it, keeping your last setup.
+  - StarCraft's dropdowns work with the arrows, Home and End, and say when
+    a change didn't take; text boxes work on more screens.
+  - LAN lobbies: read the chat history (Up and Down on it, or Page Up and
+    Page Down while typing a message).
+  - The reader for StarCraft's menus is split into separate controls, with
+    tests.
+
 ## v0.1.0-alpha.55
 
 - **Mission triggers in CD installs**: BlindCraft looked for the campaign
